@@ -382,6 +382,13 @@ class TaskbarPage extends Adw.PreferencesPage {
             action_name: 'taskbar.four-finger-workspace-swipe',
         }));
 
+        miscGroup.add(choiceRow(settings, 'strip-alignment', {
+            'left': _('Left'),
+            'center': _('Centre'),
+            'right': _('Right'),
+        }, _('Align windows on screen'),
+        _('With PaperWM: where windows sit when they don’t fill the screen')));
+
         miscGroup.add(new Adw.SwitchRow({
             title: _('Super+←/→ continues to the next workspace'),
             subtitle: _('With PaperWM: when there are no more windows that way'),

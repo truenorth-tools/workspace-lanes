@@ -39,6 +39,11 @@ SPDX-License-Identifier: GPL-2.0-or-later
     <value value="1" nick="left"/>
     <value value="2" nick="normal"/>
   </enum>
+  <enum id="org.gnome.shell.extensions.workspace-lanes.StripAlignment">
+    <value value="0" nick="left"/>
+    <value value="1" nick="center"/>
+    <value value="2" nick="right"/>
+  </enum>
   <schema id="org.gnome.shell.extensions.workspace-lanes"
           path="/org/gnome/shell/extensions/workspace-lanes/">
     <key name="layout"
@@ -209,6 +214,15 @@ SPDX-License-Identifier: GPL-2.0-or-later
         When PaperWM's shortcuts to switch to the left or right window
         (Super+Left/Right) have no window left, go to the workspace on that
         side. Does nothing without PaperWM.
+      </description>
+    </key>
+    <key name="strip-alignment"
+         enum="org.gnome.shell.extensions.workspace-lanes.StripAlignment">
+      <default>'left'</default>
+      <summary>Where PaperWM's windows sit when they don't fill the screen</summary>
+      <description>
+        Once they do fill it, PaperWM scrolls them as usual. Does nothing
+        without PaperWM.
       </description>
     </key>
     <key name="four-finger-workspace-swipe" type="b">

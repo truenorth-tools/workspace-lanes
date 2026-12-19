@@ -156,6 +156,8 @@ when it's installed and enabled; without it, none of this applies.
   on, in strip order, including windows scrolled out of view.
 - The selected window is highlighted while moving through PaperWM's
   navigator and Alt+Tab.
+- Windows that don't fill the screen start from its left edge, or sit in the
+  centre or at the right if you choose so in the settings.
 - Super+Left/Right carries on to the workspace beside it once you're at the
   last window in the strip (can be turned off in the settings).
 - Workspace backgrounds also tint PaperWM's per-workspace backgrounds.
@@ -230,6 +232,7 @@ Close the window or press Ctrl+C to stop it.
 - `sites/`: website logos for those buttons, from [Simple Icons](https://simpleicons.org) (CC0); the logos are their owners' trademarks
 - `windowOrder.js`: the order of a workspace's windows (on screen, or as dragged on the taskbar)
 - `paperwm.js`: optional PaperWM support (reads PaperWM's layout when it's running)
+- `stripAlign.js`: with PaperWM, left, centre or right alignment for windows that don't fill the screen
 - `stripEdge.js`: with PaperWM, Super+Left/Right goes on to the next workspace at the end of the strip
 - `switcher.js`: follows the window selected in GNOME's Alt+` and Alt+Tab switchers
 - `colors.js`: workspace colour coding (generated stylesheet, top bar tint, accent colour)

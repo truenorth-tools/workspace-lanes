@@ -27,6 +27,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 
+import {StripAlign} from './stripAlign.js';
 import {StripEdge} from './stripEdge.js';
 
 const PAPERWM_UUID = 'paperwm@paperwm.github.com';
@@ -227,6 +228,7 @@ export class PaperWMWatcher extends Signals.EventEmitter {
 
         this._settings = settings;
         this._stripEdge = null;
+        this._stripAlign = null;
         this.tiling = null;
         this._injections = new InjectionManager();
         this._loading = 0;
@@ -249,7 +251,7 @@ export class PaperWMWatcher extends Signals.EventEmitter {
             try {
                 modules = await Promise.all(
                     ['tiling.js', 'navigator.js', 'liveAltTab.js',
-                        'keybindings.js'].map(load));
+                        'keybindings.js', 'settings.js'].map(load));
             } catch (e) {
                 console.debug(`Workspace Lanes: can't read PaperWM's state: ${e}`);
             }
@@ -260,14 +262,18 @@ export class PaperWMWatcher extends Signals.EventEmitter {
 
         this._stripEdge?.destroy();
         this._stripEdge = null;
+        this._stripAlign?.destroy();
+        this._stripAlign = null;
         this._injections.clear();
         this.tiling = null;
         if (modules) {
-            const [tiling, navigator, liveAltTab, keybindings] = modules;
+            const [tiling, navigator, liveAltTab, keybindings, settings] = modules;
             this.tiling = tiling;
             this._inject(tiling, navigator, liveAltTab);
             this._stripEdge = new StripEdge(this._settings,
                 {tiling, navigator, keybindings}, this._injections);
+            this._stripAlign = new StripAlign(this._settings,
+                {tiling, settings}, this._injections);
         }
         this.emit('changed');
     }
@@ -338,6 +344,8 @@ export class PaperWMWatcher extends Signals.EventEmitter {
         Main.extensionManager.disconnectObject(this);
         this._stripEdge?.destroy();
         this._stripEdge = null;
+        this._stripAlign?.destroy();
+        this._stripAlign = null;
         this._injections.clear();
         this.tiling = null;
         if (active === this)
