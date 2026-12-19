@@ -19,7 +19,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 
-import {secondaryWorkspaces} from './paperwm.js';
+import {secondaryWorkspaces, stripPosition} from './paperwm.js';
 
 const SCROLL_TIME = 100;
 
@@ -113,20 +113,44 @@ class WorkspaceLayout extends Clutter.LayoutManager {
     vfunc_allocate(container, box) {
         const monitor = Main.layoutManager.findIndexForActor(container);
         const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor);
-        const hscale = box.get_width() / workArea.width;
+        const geometry = Main.layoutManager.monitors[monitor];
         const vscale = box.get_height() / workArea.height;
 
-        for (const child of container) {
-            const childBox = new Clutter.ActorBox();
-            const frameRect = child.metaWindow.get_frame_rect();
-            childBox.set_size(
-                Math.round(Math.min(frameRect.width, workArea.width) * hscale),
-                Math.round(Math.min(frameRect.height, workArea.height) * vscale));
-            childBox.set_origin(
-                Math.round((frameRect.x - workArea.x) * hscale),
-                Math.round((frameRect.y - workArea.y) * vscale));
-            child.allocate(childBox);
+        // Workspace Lanes: windows PaperWM tiles go where they are in its
+        // strip (it parks the ones scrolled out of view all at one spot),
+        // and a strip wider than the display is shrunk to fit, so every
+        // window shows in order
+        const rects = [...container].map(child => {
+            const frame = child.metaWindow.get_frame_rect();
+            const pos = geometry ? stripPosition(child.metaWindow) : null;
+            const x = pos ? geometry.x + pos[0] : frame.x;
+            const y = pos ? geometry.y + pos[1] : frame.y;
+            return {
+                x: x - workArea.x,
+                y: y - workArea.y,
+                width: pos ? frame.width : Math.min(frame.width, workArea.width),
+                height: Math.min(frame.height, workArea.height),
+                inStrip: !!pos,
+            };
+        });
+        let left = 0, right = workArea.width;
+        for (const r of rects.filter(r => r.inStrip)) {
+            left = Math.min(left, r.x);
+            right = Math.max(right, r.x + r.width);
         }
+        const hscale = box.get_width() / (right - left);
+
+        [...container].forEach((child, i) => {
+            const r = rects[i];
+            const childBox = new Clutter.ActorBox();
+            childBox.set_size(
+                Math.max(1, Math.round(r.width * hscale)),
+                Math.round(r.height * vscale));
+            childBox.set_origin(
+                Math.round((r.x - left) * hscale),
+                Math.round(r.y * vscale));
+            child.allocate(childBox);
+        });
     }
 }
 
@@ -176,8 +200,15 @@ class WorkspaceThumbnail extends St.Button {
         // Workspace Lanes: lets colour coding tint this workspace, and
         // reports hovers to the taskbar so it can show a preview
         this.add_style_class_name(`lanes-ws-${index}`);
-        this.connect('notify::hover',
-            () => taskbarOf(this)?._lanesOnTargetHover(this));
+        this._hoverWindow = null;
+        this.connect('notify::hover', () => {
+            this._trackPointer();
+            taskbarOf(this)?._lanesOnTargetHover(this);
+        });
+        this.connect('motion-event', () => {
+            this._trackPointer();
+            return Clutter.EVENT_PROPAGATE;
+        });
 
         this._windowPreviews = new Map();
 
@@ -249,6 +280,58 @@ class WorkspaceThumbnail extends St.Button {
         return [];
     }
 
+    // Workspace Lanes: the window the pointer is on, as a list like a
+    // taskbar button's, or null
+    get hoveredWindows() {
+        return this._hoverWindow ? [this._hoverWindow] : null;
+    }
+
+    _trackPointer() {
+        this._setHoverWindow(this.hover ? this._windowAtPointer() : null);
+    }
+
+    _setHoverWindow(window) {
+        if (window === this._hoverWindow)
+            return;
+        this._hoverWindow = window;
+        taskbarOf(this)?._onButtonHover(this, this.hoveredWindows);
+    }
+
+    // The topmost window under the pointer, else the nearest one sideways:
+    // the outlines can be a few pixels wide with gaps between them. Goes by
+    // the real stacking, as highlighting a window raises its outline.
+    _windowAtPointer() {
+        const area = this._preview.child;
+        const [ok, x, y] = area.transform_stage_point(...global.get_pointer());
+        if (!ok)
+            return null;
+
+        let nearest = null;
+        let nearestDistance = Infinity;
+        for (const actor of global.get_window_actors().reverse()) {
+            const window = actor.meta_window;
+            const preview = this._windowPreviews.get(window);
+            if (!preview?.visible)
+                continue;
+            const {x1, y1, x2, y2} = preview.get_allocation_box();
+            // on another display, so not drawn here
+            if (x2 <= 0 || x1 >= area.width || y2 <= 0 || y1 >= area.height)
+                continue;
+            if (x >= x1 && x < x2 && y >= y1 && y < y2)
+                return window;
+            // one pinned to every workspace only when the pointer is right
+            // on it
+            if (window.on_all_workspaces)
+                continue;
+            const distance = Math.max(x1 - x, x - x2, 0);
+            if (distance < nearestDistance) {
+                nearest = window;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
+    }
+
     set active(active) {
         if (active)
             this._preview.add_style_class_name('active');
@@ -296,6 +379,8 @@ class WorkspaceThumbnail extends St.Button {
             return;
 
         this._windowPreviews.delete(window);
+        if (window === this._hoverWindow)
+            this._setHoverWindow(null);
         preview.destroy();
         this._checkUsed();
     }
@@ -342,9 +427,18 @@ class WorkspaceThumbnail extends St.Button {
 
     on_clicked() {
         const ws = global.workspace_manager.get_workspace_by_index(this._index);
-        // Workspace Lanes: clicking the current workspace again opens the
-        // taskbar's exposé
-        if (ws?.active)
+        // Workspace Lanes: a click goes to the window the pointer is on.
+        // When that window already has focus, or there is none, clicking
+        // the current workspace again opens the taskbar's exposé. A window
+        // pinned to every workspace is already here, so going to it
+        // wouldn't go to the workspace
+        const window = !ws?.active && this._hoverWindow?.on_all_workspaces
+            ? null : this._hoverWindow;
+        const focus = global.display.focus_window;
+        const focused = window && (window === focus || window === focus?.get_transient_for());
+        if (window && !(ws?.active && focused))
+            Main.activateWindow(window);
+        else if (ws?.active)
             taskbarOf(this)?._lanesOnActiveTargetClicked?.(this);
         else if (ws)
             ws.activate(global.get_current_time());
@@ -497,6 +591,11 @@ class WorkspacePreviews extends Clutter.Actor {
 
     // Workspace Lanes: rebuild if a display was given a workspace of its own
     refreshShown() {
+        // PaperWM may have moved windows along a strip without changing
+        // their frames
+        for (const thumbnail of this._thumbnailsBox)
+            thumbnail._preview?.child?.queue_relayout();
+
         const shown = this._shownWorkspaces();
         const current = [...this._thumbnailsBox].map(t => t._index);
         if (shown.length !== current.length || shown.some((i, n) => i !== current[n]))
@@ -504,6 +603,8 @@ class WorkspacePreviews extends Clutter.Actor {
     }
 
     _updateThumbnails() {
+        for (const thumbnail of this._thumbnailsBox)
+            thumbnail._setHoverWindow(null);
         this._thumbnailsBox.destroy_all_children();
 
         for (const i of this._shownWorkspaces()) {

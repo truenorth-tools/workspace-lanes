@@ -1535,10 +1535,12 @@ class Bar extends St.Widget {
         const [, barY] = this.get_transformed_position();
         this._preview.open(section.workspace, section, barY);
 
-        // the button the pointer is on picks the highlighted window
-        const hovered = section.buttons.find(b => b.hovered);
+        // the button, or window in a switcher thumbnail, the pointer is on
+        // picks the highlighted window
+        const hovered = section.hoveredWindows ??
+            section.buttons.find(b => b.hovered)?.getWindowList();
         if (hovered)
-            this._preview.setHighlight(hovered.getWindowList());
+            this._preview.setHighlight(hovered);
         this._syncThumbnailHighlight();
     }
 
