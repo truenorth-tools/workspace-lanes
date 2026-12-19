@@ -285,7 +285,8 @@ class TaskbarPage extends Adw.PreferencesPage {
         for (const key of ['layout', 'grouping-mode', 'show-on-all-monitors',
             'display-all-workspaces', 'minimize-on-click',
             'show-workspace-numbers', 'show-apps-menu',
-            'four-finger-workspace-swipe', 'fixed-width-buttons'])
+            'four-finger-workspace-swipe', 'fixed-width-buttons',
+            'strip-edge-workspaces'])
             this._actionGroup.add_action(this._settings.create_action(key));
 
         const layoutGroup = new Adw.PreferencesGroup({
@@ -379,6 +380,12 @@ class TaskbarPage extends Adw.PreferencesPage {
             title: _('Four-finger workspace swipe'),
             subtitle: _('Swipe left or right with four fingers to switch workspace, like Super+Alt+←/→'),
             action_name: 'taskbar.four-finger-workspace-swipe',
+        }));
+
+        miscGroup.add(new Adw.SwitchRow({
+            title: _('Super+←/→ continues to the next workspace'),
+            subtitle: _('With PaperWM: when there are no more windows that way'),
+            action_name: 'taskbar.strip-edge-workspaces',
         }));
 
         miscGroup.add(new Adw.SwitchRow({

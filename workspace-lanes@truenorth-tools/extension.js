@@ -2077,7 +2077,7 @@ export default class WorkspaceLanesExtension extends Extension {
         this._colors = new WorkspaceColors(this._settings, this._interfaceSettings);
         this._lightShell = new LightShell(this._settings);
         this._backgrounds = new WorkspaceBackgrounds(this._settings, this._interfaceSettings);
-        this._paperwm = new PaperWMWatcher();
+        this._paperwm = new PaperWMWatcher(this._settings);
         // PaperWM starting, stopping or moving a strip can change which
         // display a window's button belongs on
         this._paperwm.connectObject('changed',

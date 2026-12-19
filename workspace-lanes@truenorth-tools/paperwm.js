@@ -27,6 +27,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 
+import {StripEdge} from './stripEdge.js';
+
 const PAPERWM_UUID = 'paperwm@paperwm.github.com';
 
 const STRIP_CHANGES = ['monitor-changed', 'swapped', 'window-added', 'window-removed'];
@@ -220,9 +222,11 @@ export function reorderInStrip(window, windows) {
 // - 'navigator-select' (window): moving with Super held selected @window,
 //   or null when it finished
 export class PaperWMWatcher extends Signals.EventEmitter {
-    constructor() {
+    constructor(settings) {
         super();
 
+        this._settings = settings;
+        this._stripEdge = null;
         this.tiling = null;
         this._injections = new InjectionManager();
         this._loading = 0;
@@ -244,7 +248,8 @@ export class PaperWMWatcher extends Signals.EventEmitter {
             const load = name => import(extension.dir.get_child(name).get_uri());
             try {
                 modules = await Promise.all(
-                    ['tiling.js', 'navigator.js', 'liveAltTab.js'].map(load));
+                    ['tiling.js', 'navigator.js', 'liveAltTab.js',
+                        'keybindings.js'].map(load));
             } catch (e) {
                 console.debug(`Workspace Lanes: can't read PaperWM's state: ${e}`);
             }
@@ -253,12 +258,16 @@ export class PaperWMWatcher extends Signals.EventEmitter {
         if (active !== this || loading !== this._loading)
             return;
 
+        this._stripEdge?.destroy();
+        this._stripEdge = null;
         this._injections.clear();
         this.tiling = null;
         if (modules) {
-            const [tiling, navigator, liveAltTab] = modules;
+            const [tiling, navigator, liveAltTab, keybindings] = modules;
             this.tiling = tiling;
             this._inject(tiling, navigator, liveAltTab);
+            this._stripEdge = new StripEdge(this._settings,
+                {tiling, navigator, keybindings}, this._injections);
         }
         this.emit('changed');
     }
@@ -327,6 +336,8 @@ export class PaperWMWatcher extends Signals.EventEmitter {
 
     destroy() {
         Main.extensionManager.disconnectObject(this);
+        this._stripEdge?.destroy();
+        this._stripEdge = null;
         this._injections.clear();
         this.tiling = null;
         if (active === this)
