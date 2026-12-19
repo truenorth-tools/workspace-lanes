@@ -163,6 +163,7 @@ ${ws} .lanes-section-label { background-color: ${muted(t.button)}; }
 ${ws}.lanes-section.active .lanes-section-label,
 ${ws}.lanes-ws-group.active .lanes-section-label { background-color: ${vivid(t.focused)}; }
 ${ws}.lanes-ws-group { background-color: ${muted(t.section + 0.04)}; }
+${ws}.lanes-ws-group.active { box-shadow: inset 0 2px 0 0 ${vivid(level.taskbar)}; }
 ${ws} .window-button > StWidget { background-color: ${muted(t.button)}; }
 ${ws} .window-button:hover > StWidget { background-color: ${muted(t.hover)}; }
 ${ws} .window-button.focused > StWidget { background-color: ${vivid(t.focused)}; }
