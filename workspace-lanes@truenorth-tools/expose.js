@@ -23,7 +23,8 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {compareInStrip, windowMonitor} from './paperwm.js';
+import {windowMonitor} from './paperwm.js';
+import {sortWindows} from './windowOrder.js';
 
 const OPEN_TIME = 250;
 const STEP_TIME = 220;
@@ -66,19 +67,6 @@ const MOVE_ACTIONS = new Map([
     [Meta.KeyBindingAction.MOVE_TO_WORKSPACE_DOWN, 'down'],
     [Meta.KeyBindingAction.MOVE_TO_WORKSPACE_LAST, 'last'],
 ]);
-
-// Left to right, then top to bottom, then oldest first: the lane's order
-function compareSpatial(a, b) {
-    // PaperWM's strip order, when it tiles both
-    const strip = compareInStrip(a, b);
-    if (strip !== null)
-        return strip;
-    const ra = a.get_frame_rect();
-    const rb = b.get_frame_rect();
-    return ra.x - rb.x ||
-        ra.y - rb.y ||
-        a.get_stable_sequence() - b.get_stable_sequence();
-}
 
 // Where each window goes in the grid: {cx, cy, scale} in the order
 // given, which fills rows left to right, top to bottom. Tries every row
@@ -441,13 +429,13 @@ export class LanesExpose extends St.Widget {
 
     _windowsToShow() {
         const index = this._monitor.index;
-        return this._workspace.list_windows().filter(w =>
+        return sortWindows(this._workspace.list_windows().filter(w =>
             SHOWN_TYPES.includes(w.get_window_type()) &&
             !w.skip_taskbar &&
             !w.minimized &&
             !w.is_attached_dialog() &&
             windowMonitor(w) === index &&
-            w.get_compositor_private()).sort(compareSpatial);
+            w.get_compositor_private()), this._workspace);
     }
 
     // Rebuild the items for the current windows, then lay them out. New

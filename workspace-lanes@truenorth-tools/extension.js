@@ -35,8 +35,9 @@ import {LightShell} from './lightShell.js';
 import {SwitcherDivider} from './divider.js';
 import {SettingsWindowFocus} from './settingsWindow.js';
 import {
-    PaperWMWatcher, compareInStrip, fullscreenActors, fullscreenCovers, primaryWorkspace, secondaryWorkspaces, windowMonitor,
+    PaperWMWatcher, fullscreenActors, fullscreenCovers, inStrip, primaryWorkspace, reorderInStrip, secondaryWorkspaces, windowMonitor,
 } from './paperwm.js';
+import {clearCustomOrder, setCustomOrder, sortWindows} from './windowOrder.js';
 import {SwitcherWatcher} from './switcher.js';
 import {WorkspaceBackgrounds} from './backgrounds.js';
 import {LanesExpose} from './expose.js';
@@ -78,25 +79,18 @@ function workspaceIndex(window) {
     return window.get_workspace()?.index() ?? Infinity;
 }
 
-// Left to right, then top to bottom, then oldest first
-function compareSpatial(a, b) {
-    // PaperWM's strip order, when it tiles both
-    const strip = compareInStrip(a, b);
-    if (strip !== null)
-        return strip;
-    const ra = a.get_frame_rect();
-    const rb = b.get_frame_rect();
-    return ra.x - rb.x ||
-        ra.y - rb.y ||
-        a.get_stable_sequence() - b.get_stable_sequence();
-}
-
-function compareWorkspaceThenSpatial(a, b) {
-    const wa = workspaceIndex(a);
-    const wb = workspaceIndex(b);
-    if (wa !== wb)
-        return wa < wb ? -1 : 1;
-    return compareSpatial(a, b);
+// By workspace, then each workspace's own order
+function sortByWorkspace(windows) {
+    const byIndex = new Map();
+    for (const window of windows) {
+        const index = workspaceIndex(window);
+        if (!byIndex.has(index))
+            byIndex.set(index, []);
+        byIndex.get(index).push(window);
+    }
+    return [...byIndex.keys()].sort((a, b) => a < b ? -1 : 1).flatMap(index =>
+        sortWindows(byIndex.get(index), index === Infinity
+            ? null : global.workspace_manager.get_workspace_by_index(index)));
 }
 
 function sameWindows(a, b) {
@@ -168,6 +162,21 @@ class TaskbarModel extends Signals.EventEmitter {
             this);
         Shell.WindowTracker.get_default().connectObject(
             'tracked-windows-changed', queue, this);
+
+        // moving a window sideways by hand goes back to the order on
+        // screen, for a workspace whose buttons were dragged around
+        let grabbed = null;
+        global.display.connectObject(
+            'grab-op-begin', (d, window) => {
+                grabbed = window ? {window, x: window.get_frame_rect().x} : null;
+            },
+            'grab-op-end', (d, window) => {
+                if (window && window === grabbed?.window &&
+                    window.get_frame_rect().x !== grabbed.x &&
+                    clearCustomOrder(window.get_workspace()))
+                    queue();
+                grabbed = null;
+            }, this);
 
         global.get_window_actors().forEach(a => this._track(a.meta_window, false));
     }
@@ -1016,12 +1025,17 @@ class Bar extends St.Widget {
         this._dndTarget = null;
 
         this._dropIndicator = null;
+        // where a button dragged along its own workspace would go
+        this._dropLine = new St.Widget({style_class: 'lanes-drop-line', visible: false});
+        Main.uiGroup.add_child(this._dropLine);
+        Shell.util_set_hidden_from_pick(this._dropLine, true);
+        this.connect('destroy', () => this._dropLine.destroy());
         this._windowDragActive = false;
         this._dragHoverSection = null;
         this._dragHoverTimeoutId = 0;
         this._itemDragMonitor = {
             dragMotion: dragEvent => {
-                if (this._dropIndicator && !this.contains(dragEvent.targetActor))
+                if (!this.contains(dragEvent.targetActor))
                     this._setDropIndicator(null);
                 const targets = this._targets();
                 if (!findAncestor(dragEvent.targetActor, this, a => targets.includes(a)))
@@ -1160,6 +1174,11 @@ class Bar extends St.Widget {
             });
             this._box.add_child(this._row);
             this._watchRowDrags(this._row);
+            // past the last button, or with no bands to drop on
+            this._row._delegate = {
+                handleDragOver: source => this._reorderDragOver(this._rowTarget(source), source),
+                acceptDrop: source => this._reorderAcceptDrop(this._rowTarget(source), source),
+            };
             this._row.connect('band-created', (row, band) => {
                 band.connect('notify::hover', () => this._onSectionHover(band));
                 // a band goes when its workspace's last window does
@@ -1305,7 +1324,7 @@ class Bar extends St.Widget {
             }
             this._sections.forEach(section => {
                 section._syncActive();
-                section.row.setWindows(buckets.get(section.workspace).sort(compareSpatial),
+                section.row.setWindows(sortWindows(buckets.get(section.workspace), section.workspace),
                     newWindows);
             });
             this._updateLaneWidths(buckets);
@@ -1314,7 +1333,7 @@ class Bar extends St.Widget {
             const showAll = this._settings.get_boolean('display-all-workspaces') ||
                 this._keepsOwnWorkspace;
             const shown = windows.filter(w => showAll || w.located_on_workspace(workspace));
-            this._row.setWindows(shown.sort(compareWorkspaceThenSpatial), newWindows);
+            this._row.setWindows(sortByWorkspace(shown), newWindows);
             this._updateWorkspaceIndicatorVisibility();
         }
 
@@ -1721,8 +1740,7 @@ class Bar extends St.Widget {
             this._setDragHoverSection(section);
 
         if (!this._canMoveToSection(source?.metaWindow, section)) {
-            this._setDropIndicator(null);
-            return DND.DragMotionResult.CONTINUE;
+            return this._reorderDragOver(section, source);
         }
 
         this._setDropIndicator(section, 'lanes-drop-target');
@@ -1732,10 +1750,98 @@ class Bar extends St.Widget {
     _sectionAcceptDrop(section, source) {
         const window = source?.metaWindow;
         if (!this._canMoveToSection(window, section))
-            return false;
+            return this._reorderAcceptDrop(section, source);
 
         this._setDropIndicator(null);
         moveWindowTo(window, section.workspace, this._monitor.index);
+        return true;
+    }
+
+    // Drop a window's button between others of its own workspace to change
+    // their order
+
+    // What holds the buttons of @source's workspace in the window list
+    _rowTarget(source) {
+        const workspace = source?.metaWindow?.get_workspace();
+        return this._row.bands.find(b => b.workspace === workspace) ??
+            (this._row.bands.length === 0 ? this._row : null);
+    }
+
+    // Where dropping @source at the pointer would put it among @target's
+    // buttons: {windows, x}, with the line's stage position, or null where
+    // it can't go. windows is null when it would stay where it is.
+    _reorderSlot(target, source) {
+        const window = source?.metaWindow;
+        if (!target || !window || window.on_all_workspaces ||
+            (target.workspace && target.workspace !== window.get_workspace()))
+            return null;
+
+        const buttons = target.buttons.filter(b => b.visible);
+        const from = buttons.findIndex(b => b.metaWindow === window);
+        if (from === -1 || buttons.length < 2)
+            return null;
+        // PaperWM orders the windows it tiles; one floating above them has
+        // no place among them
+        if (!inStrip(window) && buttons.some(b => b.getWindowList().some(inStrip)))
+            return null;
+
+        const rtl = this.get_text_direction() === Clutter.TextDirection.RTL;
+        const [pointerX] = global.get_pointer();
+        const edges = buttons.map(b => {
+            const [x] = b.get_transformed_position();
+            const [width] = b.get_transformed_size();
+            return rtl ? [x + width, x] : [x, x + width];
+        });
+        const to = edges.filter(([start, end]) => {
+            const middle = (start + end) / 2;
+            return rtl ? middle > pointerX : middle < pointerX;
+        }).length;
+        if (to === from || to === from + 1)
+            return {windows: null, x: 0};
+
+        const x = to === 0 ? edges[0][0]
+            : to === buttons.length ? edges[to - 1][1]
+                : (edges[to - 1][1] + edges[to][0]) / 2;
+        const order = [...buttons];
+        order.splice(to, 0, null);
+        const windows = order
+            .filter(b => b !== buttons[from])
+            .flatMap(b => b ? b.getWindowList() : [window]);
+        return {windows, x};
+    }
+
+    _reorderDragOver(target, source) {
+        this._setDropIndicator(null);
+        const slot = this._reorderSlot(target, source);
+        if (!slot)
+            return DND.DragMotionResult.CONTINUE;
+
+        if (slot.windows) {
+            const [, y] = this.get_transformed_position();
+            const width = this._dropLine.get_preferred_width(-1)[1];
+            this._dropLine.set_position(Math.round(slot.x - width / 2), Math.round(y));
+            this._dropLine.height = this.height;
+            // over the button being dragged, which would hide it
+            Main.uiGroup.set_child_above_sibling(this._dropLine, null);
+            this._dropLine.show();
+        }
+        return DND.DragMotionResult.MOVE_DROP;
+    }
+
+    _reorderAcceptDrop(target, source) {
+        this._setDropIndicator(null);
+        const windows = this._reorderSlot(target, source)?.windows;
+        if (!windows)
+            return false;
+
+        const window = source.metaWindow;
+        if (inStrip(window)) {
+            if (!reorderInStrip(window, windows))
+                return false;
+        } else {
+            setCustomOrder(window.get_workspace(), windows);
+        }
+        this._model.queueChanged();
         return true;
     }
 
@@ -1810,6 +1916,7 @@ class Bar extends St.Widget {
     }
 
     _setDropIndicator(actor, styleClass = null) {
+        this._dropLine.hide();
         const current = this._dropIndicator;
         if (current?.actor === actor && current?.styleClass === styleClass)
             return;

@@ -633,8 +633,9 @@ export class WindowButton extends BaseButton {
             () => this._updateStyle(), this);
         this._updateStyle();
 
-        // drag the button onto a section or another button to move or
-        // tile the window; drop targets are set up by the bar
+        // drag the button onto another section to move the window there, or
+        // between buttons to reorder them; drop targets are set up by the
+        // bar
         this._draggable = DND.makeDraggable(this._button);
         this._draggable.connectObject(
             'drag-begin', () => {

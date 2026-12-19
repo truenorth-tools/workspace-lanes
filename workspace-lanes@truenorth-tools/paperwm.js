@@ -160,6 +160,59 @@ export function compareInStrip(a, b) {
     }
 }
 
+// Whether PaperWM tiles @window in a strip
+export function inStrip(window) {
+    try {
+        const space = active?.tiling?.spaces?.spaceOfWindow(window);
+        return !!space && space.indexOf(window) !== -1;
+    } catch (e) {
+        console.debug(`Workspace Lanes: can't read PaperWM's layout: ${e}`);
+        return false;
+    }
+}
+
+// Move @window within its PaperWM strip so the strip's windows come in the
+// order @windows has them. It becomes a column of its own, unless it lands
+// between two windows stacked in one column, or next to one it's already
+// stacked with.
+export function reorderInStrip(window, windows) {
+    const tiling = active?.tiling;
+    if (!tiling || !inStrip(window))
+        return false;
+    try {
+        const space = tiling.spaces.spaceOfWindow(window);
+        const tiled = windows.filter(w => space.indexOf(w) !== -1);
+        const index = tiled.indexOf(window);
+        const previous = tiled[index - 1];
+        const next = tiled[index + 1];
+        if (index === -1 || (!previous && !next))
+            return false;
+
+        const own = space[space.indexOf(window)];
+        const shared = previous && next && space.indexOf(previous) === space.indexOf(next)
+            ? space[space.indexOf(next)]
+            : null;
+        const stack = shared ??
+            (next && own.includes(next) || previous && own.includes(previous) ? own : null);
+
+        own.splice(own.indexOf(window), 1);
+        if (own.length === 0)
+            space.splice(space.findIndex(column => column === own), 1);
+        if (stack)
+            stack.splice(next && stack.includes(next) ? stack.indexOf(next) : stack.indexOf(previous) + 1, 0, window);
+        else
+            space.splice(next ? space.indexOf(next) : space.indexOf(previous) + 1, 0, [window]);
+
+        space.layout();
+        if (space.selectedWindow)
+            tiling.ensureViewport(space.selectedWindow, space, {force: true});
+        return true;
+    } catch (e) {
+        console.warn(`Workspace Lanes: can't move a window in PaperWM's strip: ${e}`);
+        return false;
+    }
+}
+
 // Signals:
 // - 'changed': PaperWM started or stopped, a strip changed order or
 //   moved to another display, or a display shows another workspace

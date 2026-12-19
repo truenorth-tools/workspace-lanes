@@ -228,6 +228,13 @@
   background-color: st-transparentize(-st-accent-color, 0.65);
 }
 
+/* drag and drop: where a button goes among its workspace's others */
+.lanes-drop-line {
+  width: 4px;
+  border-radius: 2px;
+  background-color: -st-accent-color;
+}
+
 /* close button on the hovered window in a preview */
 .lanes-preview-close {
   color: #fff;

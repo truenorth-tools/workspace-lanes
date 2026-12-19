@@ -38,6 +38,9 @@ and dragging a window so its button re-sorts](screenshots/workspace-lanes-demo.g
   window's button minimizes it, and the button keeps its place on the bar.
 - **Drag a window to another workspace.** Drop its button on another
   workspace's lane, on a workspace preview, or on a switcher thumbnail.
+- **Drag buttons into the order you like.** Drop a button between others
+  on the same workspace. With PaperWM the window moves in its strip too;
+  otherwise your order stays until you move a window there sideways.
 - **See where Alt+Tab is taking you.** While you switch between an app's
   windows with Alt+` (or between windows with Alt+Tab), the selected
   window's button is highlighted on the taskbar. GNOME's own switcher and
@@ -215,6 +218,7 @@ Close the window or press Ctrl+C to stop it.
 - `appsMenu.js`: the applications menu button (from GNOME Shell Extensions' Apps Menu)
 - `preview.js`: hover preview of a workspace
 - `expose.js`: the exposé (the workspace's windows spread out) opened by clicking the current workspace again
+- `windowOrder.js`: the order of a workspace's windows (on screen, or as dragged on the taskbar)
 - `paperwm.js`: optional PaperWM support (reads PaperWM's layout when it's running)
 - `switcher.js`: follows the window selected in GNOME's Alt+` and Alt+Tab switchers
 - `colors.js`: workspace colour coding (generated stylesheet, top bar tint, accent colour)
