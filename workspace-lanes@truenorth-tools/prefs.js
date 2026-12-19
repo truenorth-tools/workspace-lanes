@@ -284,7 +284,8 @@ class TaskbarPage extends Adw.PreferencesPage {
         this._settings = settings;
         for (const key of ['layout', 'grouping-mode', 'show-on-all-monitors',
             'display-all-workspaces', 'minimize-on-click',
-            'show-workspace-numbers', 'show-apps-menu'])
+            'show-workspace-numbers', 'show-apps-menu',
+            'four-finger-workspace-swipe'])
             this._actionGroup.add_action(this._settings.create_action(key));
 
         const layoutGroup = new Adw.PreferencesGroup({
@@ -340,6 +341,12 @@ class TaskbarPage extends Adw.PreferencesPage {
             title: _('Applications menu'),
             subtitle: _('A button in the bottom-left corner with your favourite apps and apps by category'),
             action_name: 'taskbar.show-apps-menu',
+        }));
+
+        miscGroup.add(new Adw.SwitchRow({
+            title: _('Four-finger workspace swipe'),
+            subtitle: _('Swipe left or right with four fingers to switch workspace, like Super+Alt+←/→'),
+            action_name: 'taskbar.four-finger-workspace-swipe',
         }));
 
         miscGroup.add(new Adw.SwitchRow({

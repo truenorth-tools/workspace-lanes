@@ -35,13 +35,14 @@ import {LightShell} from './lightShell.js';
 import {SwitcherDivider} from './divider.js';
 import {SettingsWindowFocus} from './settingsWindow.js';
 import {
-    PaperWMWatcher, compareInStrip, primaryWorkspace, secondaryWorkspaces, windowMonitor,
+    PaperWMWatcher, compareInStrip, fullscreenActors, fullscreenCovers, primaryWorkspace, secondaryWorkspaces, windowMonitor,
 } from './paperwm.js';
 import {SwitcherWatcher} from './switcher.js';
 import {WorkspaceBackgrounds} from './backgrounds.js';
 import {LanesExpose} from './expose.js';
 import {WorkspacePreview} from './preview.js';
 import {WorkspaceIndicator} from './workspaceIndicator.js';
+import {WorkspaceSwipe} from './swipe.js';
 
 // How often, at most, the bar re-sorts while windows are moving
 const SYNC_INTERVAL = 80;
@@ -729,21 +730,18 @@ class Bar extends St.Widget {
         const inOverview = Main.overview.visible ||
             (Main.layoutManager._startingUp && Main.sessionMode.hasOverview);
 
-        const overviewChromeOptions = {
-            affectsStruts: true,
-        };
-        const chromeOptions = {
-            ...overviewChromeOptions,
-            trackFullscreen: true,
-        };
-        Main.layoutManager.addChrome(this, inOverview
-            ? overviewChromeOptions
-            : chromeOptions);
+        // Hiding for fullscreen windows is done here (_updateFullscreen)
+        // rather than by GNOME's trackFullscreen, which is fooled by
+        // fullscreen windows PaperWM has hidden to show other windows
+        Main.layoutManager.addChrome(this, {affectsStruts: true});
+        this._tracksFullscreen = !inOverview;
+        this._fullscreenActors = new Set();
 
         Main.uiGroup.set_child_above_sibling(this, Main.layoutManager.panelBox);
         Main.ctrlAltTabManager.addGroup(this, _('Workspace Lanes'), 'start-here-symbolic');
 
         this.visible = !inOverview;
+        this._updateFullscreen();
 
         this.width = this._monitor.width;
         this.connect('notify::height', this._updatePosition.bind(this));
@@ -766,7 +764,7 @@ class Bar extends St.Widget {
         Main.overview.connectObject(
             'showing', () => {
                 this._hidePreview();
-                this._retrackChrome(overviewChromeOptions);
+                this._tracksFullscreen = false;
                 this._slideOut();
                 this._updateKeyboardAnchor();
             },
@@ -774,13 +772,17 @@ class Bar extends St.Widget {
                 this._slideIn();
             },
             'hidden', () => {
-                this._retrackChrome(chromeOptions);
+                this._tracksFullscreen = true;
+                this._updateFullscreen();
                 this._updateKeyboardAnchor();
             }, this);
 
         global.display.connectObject('in-fullscreen-changed', () => {
+            this._updateFullscreen();
             this._updateKeyboardAnchor();
         }, this);
+        Main.sessionMode.connectObject('updated',
+            () => this._updateFullscreen(), this);
 
         Main.xdndHandler.connectObject(
             'drag-begin', () => this._monitorXdndDrag(),
@@ -836,7 +838,11 @@ class Bar extends St.Widget {
             () => this._syncThumbnailHighlight(), this);
 
         model.connectObject('changed',
-            (m, newWindows) => this.sync(newWindows), this);
+            (m, newWindows) => {
+                this.sync(newWindows);
+                // PaperWM moving a fullscreen window in or out of view
+                this._updateFullscreen();
+            }, this);
 
         this._rebuild();
     }
@@ -1390,13 +1396,39 @@ class Bar extends St.Widget {
             this._monitor.y + this._monitor.height - this.height);
     }
 
-    _retrackChrome(options) {
-        Main.layoutManager.untrackChrome(this);
-        Main.layoutManager.trackChrome(this, options);
+    // Hide while a fullscreen window covers this display, as GNOME's
+    // trackFullscreen does (only outside the overview, which shows the bar)
+    _updateFullscreen() {
+        this._watchFullscreenActors();
+        if (!this._tracksFullscreen)
+            return;
+        this.visible = !(global.window_group.visible &&
+                         fullscreenCovers(this._monitor));
+    }
+
+    // PaperWM shows and hides fullscreen windows as the user moves along
+    // the strip, which GNOME doesn't report, so watch their actors
+    _watchFullscreenActors() {
+        const actors = new Set(fullscreenActors());
+        for (const actor of this._fullscreenActors) {
+            if (!actors.has(actor)) {
+                actor.disconnectObject(this);
+                this._fullscreenActors.delete(actor);
+            }
+        }
+        for (const actor of actors) {
+            if (this._fullscreenActors.has(actor))
+                continue;
+            actor.connectObject(
+                'notify::visible', () => this._updateFullscreen(),
+                'destroy', () => this._fullscreenActors.delete(actor),
+                this);
+            this._fullscreenActors.add(actor);
+        }
     }
 
     _slideIn() {
-        this.visible = !this._monitor.inFullscreen;
+        this.visible = !fullscreenCovers(this._monitor);
         this.ease({
             translation_y: 0,
             duration: SLIDE_ANIMATION_TIME,
@@ -1405,7 +1437,7 @@ class Bar extends St.Widget {
     }
 
     _slideOut() {
-        this.visible = !this._monitor.inFullscreen;
+        this.visible = !fullscreenCovers(this._monitor);
         this.ease({
             translation_y: this.height,
             duration: SLIDE_ANIMATION_TIME,
@@ -1582,6 +1614,8 @@ class Bar extends St.Widget {
     }
 
     _onDestroy() {
+        this._fullscreenActors.forEach(a => a.disconnectObject(this));
+        this._fullscreenActors.clear();
         this._hidePreview();
         this._expose?.destroy();
         this._expose = null;
@@ -1632,6 +1666,7 @@ export default class WorkspaceLanesExtension extends Extension {
             () => this._model.queueChanged(), this);
         this._switcher = new SwitcherWatcher(this._paperwm);
         this._settingsWindowFocus = new SettingsWindowFocus();
+        this._swipe = new WorkspaceSwipe(this._settings);
 
         this._settings.connectObject('changed::show-on-all-monitors',
             () => this._buildBars(), this);
@@ -1687,6 +1722,9 @@ export default class WorkspaceLanesExtension extends Extension {
 
         this._settingsWindowFocus.destroy();
         this._settingsWindowFocus = null;
+
+        this._swipe.destroy();
+        this._swipe = null;
 
         this._backgrounds.destroy();
         this._backgrounds = null;

@@ -18,6 +18,8 @@ import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {stripPosition} from './paperwm.js';
+
 // Preview width as a fraction of the monitor width
 const PREVIEW_FRACTION = 0.22;
 const PREVIEW_GAP = 6;
@@ -25,6 +27,11 @@ const PREVIEW_MARGIN = 6;
 const CLOSE_BUTTON_INSET = 4;
 
 const FADE_TIME = 120;
+
+// With PaperWM the preview slides along the strip to show the highlighted
+// window, leaving this much room (in screen pixels) beside it
+const SCROLL_MARGIN = 24;
+const SCROLL_TIME = 200;
 const DIMMED_OPACITY = 165;
 
 // Hover this long on a window with a cut-off title to see all of it
@@ -70,6 +77,7 @@ export class WorkspacePreview extends St.BoxLayout {
         this._items = new Map();
         this._stacking = [];
         this._highlight = null;
+        this._scroll = 0;
         this._fullTitleTimeoutId = 0;
         this._dragging = false;
         this._dragItem = null;
@@ -233,6 +241,7 @@ export class WorkspacePreview extends St.BoxLayout {
                 this._items.clear();
                 this._stacking = [];
                 this._highlight = null;
+                this._scroll = 0;
             },
         });
     }
@@ -257,6 +266,7 @@ export class WorkspacePreview extends St.BoxLayout {
         windows.forEach(w => this._placeItem(this._items.get(w), w));
         this._stacking = windows;
         this._restack();
+        this._scrollToHighlight(false);
         this._syncCloseButton();
     }
 
@@ -318,6 +328,7 @@ export class WorkspacePreview extends St.BoxLayout {
         this._highlight = windows;
 
         this._restack();
+        this._scrollToHighlight(animate);
         const lit = w => !windows || windows.includes(w);
         this._items.forEach((item, w) => {
             const opacity = lit(w) ? 255 : DIMMED_OPACITY;
@@ -361,11 +372,13 @@ export class WorkspacePreview extends St.BoxLayout {
         }
 
         const m = this._monitor;
-        const frame = window.get_frame_rect();
+        const item = this._items.get(window);
+        const rect = item._rect;
+        const shift = item._inStrip ? this._scroll : 0;
         const scaleX = this._previewWidth / m.width;
         const scaleY = this._previewHeight / m.height;
-        const right = Math.min((frame.x + frame.width - m.x) * scaleX, this._previewWidth);
-        const top = Math.max((frame.y - m.y) * scaleY, 0);
+        const right = Math.min((rect.x + rect.width - shift - m.x) * scaleX, this._previewWidth);
+        const top = Math.max((rect.y - m.y) * scaleY, 0);
         const [, buttonWidth] = this._closeButton.get_preferred_width(-1);
 
         this._closeTarget = window;
@@ -463,7 +476,7 @@ export class WorkspacePreview extends St.BoxLayout {
                 button_mask: St.ButtonMask.ONE,
             });
             const holder = new Clutter.Actor();
-            item._clone = new Clutter.Clone({source: actor});
+            item._clone = new Clutter.Clone({source: this._cloneSource(window)});
             holder.add_child(item._clone);
             item.set_child(holder);
             this._placeItem(item, window);
@@ -480,7 +493,7 @@ export class WorkspacePreview extends St.BoxLayout {
                 getDragActor: () => {
                     const buffer = window.get_buffer_rect();
                     return new Clutter.Clone({
-                        source: actor,
+                        source: this._cloneSource(window),
                         width: Math.round(buffer.width * scale),
                         height: Math.round(buffer.height * scale),
                     });
@@ -514,14 +527,78 @@ export class WorkspacePreview extends St.BoxLayout {
             PREVIEW_WINDOW_TYPES.includes(w.get_window_type()) &&
             w.showing_on_its_workspace() &&
             w.get_compositor_private() &&
-            w.get_frame_rect().overlap(monitorRect));
+            // PaperWM's strip windows all show, the preview slides to them
+            (stripPosition(w) || w.get_frame_rect().overlap(monitorRect)));
         return global.display.sort_windows_by_stacking(windows);
+    }
+
+    // What to copy for @window: PaperWM clips each window on screen to the
+    // display's edge, so a window it tiles is copied from its contents
+    // (which the clip doesn't cover) to show it whole when the preview
+    // slides to it
+    _cloneSource(window) {
+        const actor = window.get_compositor_private();
+        if (stripPosition(window))
+            return actor.get_first_child() ?? actor;
+        return actor;
+    }
+
+    // Where the preview shows @window, in stage coordinates before any
+    // sliding: its place in its PaperWM strip if PaperWM tiles it, else
+    // its frame
+    _rectOf(window) {
+        const frame = window.get_frame_rect();
+        const pos = stripPosition(window);
+        if (!pos)
+            return {x: frame.x, y: frame.y, width: frame.width, height: frame.height, inStrip: false};
+        const m = this._monitor;
+        return {x: m.x + pos[0], y: m.y + pos[1], width: frame.width, height: frame.height, inStrip: true};
+    }
+
+    // Slide the strip so the highlighted windows show, as PaperWM would
+    // scroll to them; with nothing highlighted, show the strip as it is
+    // on screen. Windows PaperWM doesn't tile stay put.
+    _scrollToHighlight(animate) {
+        const m = this._monitor;
+        const rects = (this._highlight ?? [])
+            .map(w => this._items.get(w))
+            .filter(item => item?._inStrip)
+            .map(item => item._rect);
+
+        let scroll = 0;
+        if (rects.length) {
+            const left = Math.min(...rects.map(r => r.x)) - m.x;
+            const right = Math.max(...rects.map(r => r.x + r.width)) - m.x;
+            if (right - left + 2 * SCROLL_MARGIN > m.width)
+                scroll = left - SCROLL_MARGIN;
+            else if (left < 0)
+                scroll = left - SCROLL_MARGIN;
+            else if (right > m.width)
+                scroll = right - m.width + SCROLL_MARGIN;
+        }
+        this._scroll = Math.round(scroll);
+
+        this._items.forEach(item => {
+            const x = item._inStrip ? -this._scroll : 0;
+            if (animate && this.visible) {
+                item.ease_property('translation-x', x, {
+                    duration: SCROLL_TIME,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                });
+            } else {
+                item.remove_transition('translation-x');
+                item.translation_x = x;
+            }
+        });
     }
 
     _placeItem(item, window) {
         const frame = window.get_frame_rect();
         const buffer = window.get_buffer_rect();
-        item.set_position(frame.x, frame.y);
+        const rect = this._rectOf(window);
+        item._rect = rect;
+        item._inStrip = rect.inStrip;
+        item.set_position(rect.x, rect.y);
         item.set_size(frame.width, frame.height);
         item._clone.set_position(buffer.x - frame.x, buffer.y - frame.y);
         item._clone.set_size(buffer.width, buffer.height);

@@ -79,6 +79,64 @@ export function primaryWorkspace() {
     }
 }
 
+// Whether a fullscreen window covers @monitor (one of
+// Main.layoutManager.monitors), so its taskbar should hide. GNOME counts
+// a display as in fullscreen while a fullscreen window on it isn't
+// minimized, but when the user moves on to another window of the strip,
+// PaperWM hides the fullscreen one (or parks it at the display's edge)
+// without GNOME noticing, so the taskbar stayed hidden. With PaperWM the
+// fullscreen window must really show over the whole display; without it
+// GNOME's answer stands.
+export function fullscreenCovers(monitor) {
+    if (!monitor.inFullscreen)
+        return false;
+    if (!active?.tiling)
+        return true;
+    const workspace = global.workspace_manager.get_active_workspace();
+    return global.display.list_all_windows().some(window => {
+        if (!window.is_fullscreen() || window.minimized ||
+            !window.located_on_workspace(workspace) ||
+            !window.get_compositor_private()?.visible)
+            return false;
+        const rect = window.get_frame_rect();
+        return rect.x <= monitor.x && rect.y <= monitor.y &&
+            rect.x + rect.width >= monitor.x + monitor.width &&
+            rect.y + rect.height >= monitor.y + monitor.height;
+    });
+}
+
+// The window actors whose showing or hiding can change fullscreenCovers()
+export function fullscreenActors() {
+    if (!active?.tiling)
+        return [];
+    return global.display.list_all_windows()
+        .filter(w => w.is_fullscreen())
+        .map(w => w.get_compositor_private())
+        .filter(Boolean);
+}
+
+// Where @window sits in its PaperWM strip, as [x, y] relative to the
+// display showing the strip at its current scroll, or null unless PaperWM
+// tiles it. Windows scrolled out of view are parked at the display's edge,
+// so their frames don't say where they are in the strip.
+export function stripPosition(window) {
+    const tiling = active?.tiling;
+    if (!tiling)
+        return null;
+    try {
+        const space = tiling.spaces?.spaceOfWindow(window);
+        const clone = window.clone;
+        if (!space || space.indexOf(window) === -1 || !clone)
+            return null;
+        const x = space.targetX + clone.targetX;
+        const y = clone.targetY;
+        return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
+    } catch (e) {
+        console.debug(`Workspace Lanes: can't read PaperWM's layout: ${e}`);
+        return null;
+    }
+}
+
 // The order of @a and @b in their PaperWM strip (column, then top to
 // bottom), or null unless PaperWM tiles both in the same strip. Their
 // positions don't give it: PaperWM parks every window scrolled out of

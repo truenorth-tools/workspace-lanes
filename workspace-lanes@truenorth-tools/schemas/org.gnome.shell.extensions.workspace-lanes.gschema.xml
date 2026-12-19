@@ -188,5 +188,13 @@ SPDX-License-Identifier: GPL-2.0-or-later
       <default>350</default>
       <summary>Hover delay before showing a workspace preview, in milliseconds</summary>
     </key>
+    <key name="four-finger-workspace-swipe" type="b">
+      <default>false</default>
+      <summary>Switch workspaces with a four-finger left/right swipe</summary>
+      <description>
+        Does what Super+Alt+Left/Right does. Useful when another extension,
+        such as PaperWM, has taken over GNOME's own workspace swipe.
+      </description>
+    </key>
   </schema>
 </schemalist>
