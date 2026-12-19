@@ -118,6 +118,10 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
+.lanes-pip-source {
+  color: rgba(0, 0, 0, 0.65);
+}
+
 .bottom-panel .window-button.lanes-switching > StWidget {
   box-shadow: inset 0 0 0 2px #222226;
 }

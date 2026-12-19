@@ -223,6 +223,67 @@
   max-width: 100000px;
 }
 
+/* picture-in-picture windows: the website's logo and the app's badge */
+.window-button.lanes-pip-button > StWidget {
+  -st-natural-width: 32px;
+  max-width: 100px;
+  padding: 2px 4px;
+}
+
+.lanes-pip-picture {
+  width: 30px;
+  height: 26px;
+}
+
+.lanes-pip-site {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: #222226;
+  background-color: #fff;
+  font-weight: bold;
+}
+
+.window-button.lanes-pip-button.minimized .lanes-pip-site {
+  background-color: #999;
+}
+
+/* hovering one: the video and its controls */
+.lanes-pip-preview {
+  padding: 8px;
+}
+
+.lanes-pip-preview > StLabel {
+  max-width: 300px;
+}
+
+.lanes-pip-source {
+  font-size: 9pt;
+  color: st-transparentize(#fff, 0.35);
+  padding: 0 2px;
+}
+
+.lanes-pip-controls {
+  spacing: 6px;
+}
+
+.lanes-pip-control {
+  padding: 8px;
+  border-radius: 99px;
+}
+
+.lanes-pip-control StIcon {
+  icon-size: 16px;
+}
+
+.lanes-pip-control:hover {
+  background-color: rgba(128, 128, 128, 0.3);
+}
+
+.lanes-pip-control:active {
+  background-color: rgba(128, 128, 128, 0.5);
+}
+
 /* drag and drop: moving a window to another workspace */
 .lanes-section.lanes-drop-target {
   background-color: st-transparentize(-st-accent-color, 0.65);

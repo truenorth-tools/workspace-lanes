@@ -19,6 +19,7 @@ import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {stripPosition} from './paperwm.js';
+import {isFollowingPip} from './pip.js';
 
 // Preview width as a fraction of the monitor width
 const PREVIEW_FRACTION = 0.22;
@@ -526,6 +527,7 @@ export class WorkspacePreview extends St.BoxLayout {
         const windows = this._workspace.list_windows().filter(w =>
             PREVIEW_WINDOW_TYPES.includes(w.get_window_type()) &&
             w.showing_on_its_workspace() &&
+            !isFollowingPip(w) &&
             w.get_compositor_private() &&
             // PaperWM's strip windows all show, the preview slides to them
             (stripPosition(w) || w.get_frame_rect().overlap(monitorRect)));

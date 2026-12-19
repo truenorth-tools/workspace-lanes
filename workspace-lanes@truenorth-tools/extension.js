@@ -33,6 +33,7 @@ import {AppsMenuButton} from './appsMenu.js';
 import {WorkspaceColors} from './colors.js';
 import {LightShell} from './lightShell.js';
 import {SwitcherDivider} from './divider.js';
+import {PipButton, isPip} from './pip.js';
 import {SettingsWindowFocus} from './settingsWindow.js';
 import {
     PaperWMWatcher, fullscreenActors, fullscreenCovers, inStrip, primaryWorkspace, reorderInStrip, secondaryWorkspaces, windowMonitor,
@@ -146,6 +147,7 @@ class TaskbarModel extends Signals.EventEmitter {
 
         this._windows = new Set();
         this._newWindows = new Set();
+        this._pips = new Set();
         this._timeoutId = 0;
 
         const queue = () => this.queueChanged();
@@ -194,6 +196,7 @@ class TaskbarModel extends Signals.EventEmitter {
             'position-changed', queue,
             'workspace-changed', queue,
             'notify::skip-taskbar', queue,
+            'notify::title', () => this._onTitleChanged(window),
             'notify::on-all-workspaces', queue,
             'unmanaged', () => this._untrack(window),
             this);
@@ -203,7 +206,19 @@ class TaskbarModel extends Signals.EventEmitter {
         this.queueChanged();
     }
 
+    // a title can be what marks a picture-in-picture window
+    _onTitleChanged(window) {
+        const pip = isPip(window);
+        if (pip !== this._pips.has(window))
+            this.queueChanged();
+        if (pip)
+            this._pips.add(window);
+        else
+            this._pips.delete(window);
+    }
+
     _untrack(window) {
+        this._pips.delete(window);
         window.disconnectObject(this);
         this._windows.delete(window);
         this._newWindows.delete(window);
@@ -1060,6 +1075,7 @@ class Bar extends St.Widget {
         this._settings.connectObject(
             'changed::layout', () => this._rebuild(),
             'changed::show-apps-menu', () => this._rebuild(),
+            'changed::pip-position', () => this._rebuild(),
             'changed::grouping-mode', () => this._resyncRows(),
             'changed::minimize-on-click', () => this._resyncRows(),
             'changed::fixed-width-buttons', () => this._resyncRows(),
@@ -1155,6 +1171,19 @@ class Bar extends St.Widget {
             this._box.add_child(this._appsButton.container);
         }
 
+        // picture-in-picture windows' small buttons
+        this._pipButtons = new Map();
+        this._pipPosition = this._settings.get_string('pip-position');
+        // x_expand is set explicitly, or the buttons' own would make this
+        // box take a share of the bar's spare width
+        this._pipBox = new St.BoxLayout({
+            style_class: 'window-list lanes-pips',
+            x_expand: false,
+            y_expand: true,
+        });
+        if (this._pipPosition !== 'right')
+            this._box.add_child(this._pipBox);
+
         if (this._useSections) {
             this._sectionsBox = new St.Widget({
                 style_class: 'lanes-sections',
@@ -1163,6 +1192,8 @@ class Bar extends St.Widget {
                 y_expand: true,
             });
             this._box.add_child(this._sectionsBox);
+            if (this._pipPosition === 'right')
+                this._box.add_child(this._pipBox);
             this._rebuildSections();
         } else {
             this._row = new ButtonRow(this._settings, this._switcher, {
@@ -1194,6 +1225,9 @@ class Bar extends St.Widget {
             });
             this._row.connect('button-hover', (row, windows) =>
                 this._onButtonHover(row.bands.find(b => b.hover) ?? null, windows));
+
+            if (this._pipPosition === 'right')
+                this._box.add_child(this._pipBox);
 
             this._divider = new SwitcherDivider(
                 () => this._workspaceIndicator.switcherWidth);
@@ -1308,7 +1342,10 @@ class Bar extends St.Widget {
             return;
         }
 
-        const windows = this._model.windows.filter(w => this._onMonitor(w));
+        const all = this._model.windows.filter(w => this._onMonitor(w));
+        const pips = this._pipPosition === 'normal' ? [] : all.filter(isPip);
+        const windows = all.filter(w => !pips.includes(w));
+        this._syncPips(pips, newWindows);
         const {workspaceManager} = global;
 
         if (this._sections) {
@@ -1340,6 +1377,26 @@ class Bar extends St.Widget {
         this._workspaceIndicator?._thumbnails?.refreshShown?.();
         this._preview?.refresh();
         this._expose?.refresh();
+    }
+
+    _syncPips(windows, newWindows) {
+        for (const [window, button] of this._pipButtons) {
+            if (windows.includes(window))
+                continue;
+            this._pipButtons.delete(window);
+            button.destroy();
+        }
+        for (const window of windows) {
+            if (this._pipButtons.has(window))
+                continue;
+            const button = new PipButton(window, this._switcher,
+                this._settings, this._extension.dir);
+            button.connect('preview-opened', () => this._hidePreview());
+            this._pipButtons.set(window, button);
+            this._pipBox.add_child(button);
+            button.show(!!newWindows?.has(window));
+        }
+        this._pipBox.visible = windows.length > 0;
     }
 
     _resyncRows() {
@@ -1531,6 +1588,7 @@ class Bar extends St.Widget {
         if (this._expose?.isOpen)
             return;
         this._ensurePreview();
+        this._pipButtons.forEach(b => b.closePreview());
         this._previewSection = section;
         const [, barY] = this.get_transformed_position();
         this._preview.open(section.workspace, section, barY);

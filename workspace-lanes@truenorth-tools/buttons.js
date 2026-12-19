@@ -42,7 +42,7 @@ const THUMBNAIL_ROW_FRACTION = 0.9;
 const THUMBNAIL_ITEM_EXTRA = 24;
 const MINIMIZED_THUMBNAIL_OPACITY = 128;
 
-class WindowContextMenu extends PopupMenu.PopupMenu {
+export class WindowContextMenu extends PopupMenu.PopupMenu {
     constructor(source, metaWindow) {
         super(source, 0.5, St.Side.BOTTOM);
 
@@ -397,7 +397,7 @@ class WindowThumbnailItem extends PopupMenu.PopupBaseMenuItem {
     }
 }
 
-class BaseButton extends DashItemContainer {
+export class BaseButton extends DashItemContainer {
     static {
         GObject.registerClass({
             GTypeFlags: GObject.TypeFlags.ABSTRACT,

@@ -41,6 +41,11 @@ and dragging a window so its button re-sorts](screenshots/workspace-lanes-demo.g
 - **Drag buttons into the order you like.** Drop a button between others
   on the same workspace. With PaperWM the window moves in its strip too;
   otherwise your order stays until you move a window there sideways.
+- **Picture-in-picture stays out of the way.** Its window gets a small
+  button next to the workspace switcher with the website's logo and the
+  app's icon. Hover it for a live view of the video with play, skip and
+  seek controls. Click it to hide the video, and again to bring it back.
+  A video that follows you between workspaces is left out of their previews.
 - **See where Alt+Tab is taking you.** While you switch between an app's
   windows with Alt+` (or between windows with Alt+Tab), the selected
   window's button is highlighted on the taskbar. GNOME's own switcher and
@@ -218,6 +223,9 @@ Close the window or press Ctrl+C to stop it.
 - `appsMenu.js`: the applications menu button (from GNOME Shell Extensions' Apps Menu)
 - `preview.js`: hover preview of a workspace
 - `expose.js`: the exposé (the workspace's windows spread out) opened by clicking the current workspace again
+- `pip.js`: the small buttons for picture-in-picture windows (what's playing comes from MPRIS)
+- `pipPreview.js`: the live view and controls shown on hovering one
+- `sites/`: website logos for those buttons, from [Simple Icons](https://simpleicons.org) (CC0); the logos are their owners' trademarks
 - `windowOrder.js`: the order of a workspace's windows (on screen, or as dragged on the taskbar)
 - `paperwm.js`: optional PaperWM support (reads PaperWM's layout when it's running)
 - `switcher.js`: follows the window selected in GNOME's Alt+` and Alt+Tab switchers

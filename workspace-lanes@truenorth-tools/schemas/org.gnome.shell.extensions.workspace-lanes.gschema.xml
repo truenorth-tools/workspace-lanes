@@ -34,6 +34,11 @@ SPDX-License-Identifier: GPL-2.0-or-later
     <value value="0" nick="windows"/>
     <value value="1" nick="apps"/>
   </enum>
+  <enum id="org.gnome.shell.extensions.workspace-lanes.PipPosition">
+    <value value="0" nick="right"/>
+    <value value="1" nick="left"/>
+    <value value="2" nick="normal"/>
+  </enum>
   <schema id="org.gnome.shell.extensions.workspace-lanes"
           path="/org/gnome/shell/extensions/workspace-lanes/">
     <key name="layout"
@@ -213,6 +218,16 @@ SPDX-License-Identifier: GPL-2.0-or-later
         Clicking empty space in the current workspace's lane (or its
         switcher thumbnail): “windows” spreads out its windows,
         “apps” opens the list of applications.
+      </description>
+    </key>
+    <key name="pip-position"
+         enum="org.gnome.shell.extensions.workspace-lanes.PipPosition">
+      <default>'right'</default>
+      <summary>Where picture-in-picture windows go on the taskbar</summary>
+      <description>
+        “right” and “left” give them a small button showing what's playing
+        at that end of the taskbar; “normal” keeps them among the other
+        windows.
       </description>
     </key>
     <key name="fixed-width-buttons" type="b">

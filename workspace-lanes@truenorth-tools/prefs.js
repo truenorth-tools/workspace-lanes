@@ -368,6 +368,13 @@ class TaskbarPage extends Adw.PreferencesPage {
             action_name: 'taskbar.show-apps-menu',
         }));
 
+        miscGroup.add(choiceRow(settings, 'pip-position', {
+            'right': _('Small, on the right'),
+            'left': _('Small, on the left'),
+            'normal': _('Like other windows'),
+        }, _('Picture-in-picture'),
+        _('Hover its button to see the video and controls')));
+
         miscGroup.add(new Adw.SwitchRow({
             title: _('Four-finger workspace swipe'),
             subtitle: _('Swipe left or right with four fingers to switch workspace, like Super+Alt+←/→'),

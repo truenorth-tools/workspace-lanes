@@ -20,6 +20,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 
 import {secondaryWorkspaces, stripPosition} from './paperwm.js';
+import {isFollowingPip} from './pip.js';
 
 const SCROLL_TIME = 100;
 
@@ -64,6 +65,11 @@ class WindowPreview extends St.Button {
             'position-changed', () => this._checkRelayout(),
             'notify::minimized', this._updateVisible.bind(this),
             'notify::skip-taskbar', this._updateVisible.bind(this),
+            // what makes it a picture-in-picture window that follows along
+            'notify::on-all-workspaces', this._updateVisible.bind(this),
+            'notify::above', this._updateVisible.bind(this),
+            'notify::title', this._updateVisible.bind(this),
+            'notify::wm-class', this._updateVisible.bind(this),
             this);
         this._updateVisible();
 
@@ -93,6 +99,7 @@ class WindowPreview extends St.Button {
 
     _updateVisible() {
         this.visible = !this._window.skip_taskbar &&
+            !isFollowingPip(this._window) &&
             this._window.showing_on_its_workspace();
     }
 }
