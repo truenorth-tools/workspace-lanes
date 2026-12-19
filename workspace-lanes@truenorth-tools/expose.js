@@ -4,7 +4,8 @@
 // again to spread its windows out over the workspace's own wallpaper, in
 // the order the lane shows them. Click a window to bring it forward, or
 // the lane again (or Esc, or empty space) to leave. Scrolling switches
-// workspace, as it does on the taskbar, and the exposé follows.
+// workspace, as it does on the taskbar, and the exposé follows. Typing
+// searches for an application to open on the workspace.
 //
 // It is separate from GNOME's overview, which Super still opens: the
 // exposé steps aside whenever the overview shows.
@@ -22,12 +23,16 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 
 import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as ParentalControlsManager from 'resource:///org/gnome/shell/misc/parentalControlsManager.js';
 
-import {windowMonitor} from './paperwm.js';
+import {stripPosition, windowMonitor} from './paperwm.js';
 import {sortWindows} from './windowOrder.js';
 
 const OPEN_TIME = 250;
-const STEP_TIME = 220;
+const RING_FADE_TIME = 110;
+// How slowly the ring and title catch up with the selection (ms); they
+// arrive in roughly four times this
+const GLIDE_TIME = 65;
 
 // Logical px
 const GRID_GAP = 32;
@@ -38,6 +43,13 @@ const TITLE_GAP = 10;
 // Windows are never shown larger than this in the grid, so even a lone
 // window visibly steps back
 const GRID_MAX_SCALE = 0.85;
+
+// Typing to find an application
+const MAX_APPS = 6;
+const APP_ICON_SIZE = 64;
+const SEARCH_FADE_TIME = 120;
+// the windows fade back to this while searching
+const SEARCHING_OPACITY = 70;
 
 const BACKGROUND_BLUR = 40;
 const BACKGROUND_BRIGHTNESS = 0.7;
@@ -119,6 +131,182 @@ function gridSlots(sizes, area, gap) {
     return slots;
 }
 
+// Applications matching @text, best first, as GNOME's own search has them
+function findApps(text) {
+    const parental = ParentalControlsManager.getDefault();
+    const system = Shell.AppSystem.get_default();
+    const usage = Shell.AppUsage.get_default();
+    return Shell.AppSystem.search(text)
+        .flatMap(group => group
+            .filter(id => {
+                const app = system.lookup_app(id);
+                return app && parental.initialized && parental.shouldShowApp(app.app_info);
+            })
+            .sort((a, b) => usage.compare(a, b)))
+        .slice(0, MAX_APPS)
+        .map(id => system.lookup_app(id));
+}
+
+// The search box with a row of matching applications. Hidden until
+// begin(); the exposé gives it the first letter typed.
+class AppSearch extends St.BoxLayout {
+    static [GObject.signals] = {
+        'launched': {},
+        // the text was cleared
+        'ended': {},
+    };
+
+    static {
+        GObject.registerClass(this);
+    }
+
+    constructor() {
+        super({
+            style_class: 'lanes-expose-search',
+            orientation: Clutter.Orientation.VERTICAL,
+            reactive: true,
+            visible: false,
+        });
+
+        this._apps = [];
+        this._index = 0;
+
+        this._entry = new St.Entry({
+            style_class: 'lanes-expose-search-entry',
+            hint_text: _('Type to find an app'),
+            can_focus: true,
+            x_expand: true,
+        });
+        this.add_child(this._entry);
+        this._results = new St.BoxLayout({
+            style_class: 'lanes-expose-search-results',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        this.add_child(this._results);
+
+        const text = this._entry.clutter_text;
+        text.connect('text-changed', () => this._onTextChanged());
+        // ahead of the text box, which keeps Enter and the arrows for
+        // itself; an input method composing a character needs them more
+        this.connect('captured-event', (actor, event) => {
+            if (event.type() !== Clutter.EventType.KEY_PRESS || text.has_preedit())
+                return Clutter.EVENT_PROPAGATE;
+            return this._onKeyPress(event);
+        });
+    }
+
+    begin(character) {
+        this.visible = true;
+        global.stage.set_key_focus(this._entry.clutter_text);
+        this._entry.clutter_text.text = character;
+        this._entry.clutter_text.set_cursor_position(-1);
+    }
+
+    // Hide, without announcing it
+    reset() {
+        this.visible = false;
+        this._entry.clutter_text.text = '';
+    }
+
+    _onTextChanged() {
+        if (!this.visible)
+            return;
+        const text = this._entry.text.trim();
+        if (this._entry.text === '') {
+            this.emit('ended');
+            return;
+        }
+
+        this._results.destroy_all_children();
+        this._apps = text ? findApps(text) : [];
+        if (this._apps.length === 0) {
+            this._results.add_child(new St.Label({
+                style_class: 'lanes-expose-search-empty',
+                text: _('No apps found'),
+            }));
+        }
+        this._apps.forEach((app, i) => {
+            const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL});
+            box.add_child(new St.Bin({child: app.create_icon_texture(APP_ICON_SIZE)}));
+            const label = new St.Label({
+                text: app.get_name(),
+                x_align: Clutter.ActorAlign.CENTER,
+            });
+            label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            box.add_child(label);
+            const button = new St.Button({
+                style_class: 'lanes-expose-app',
+                child: box,
+                track_hover: true,
+                accessible_name: app.get_name(),
+            });
+            button.connect('clicked', () => this._launch(i));
+            // moving the pointer selects; results appearing under a still
+            // pointer don't
+            button.connect('motion-event', () => {
+                this._select(i);
+                return Clutter.EVENT_PROPAGATE;
+            });
+            this._results.add_child(button);
+        });
+        this._select(0);
+    }
+
+    _select(index) {
+        this._index = index;
+        if (this._apps.length === 0)
+            return;
+        this._results.get_children().forEach((button, i) => {
+            if (i === index)
+                button.add_style_class_name('selected');
+            else
+                button.remove_style_class_name('selected');
+        });
+    }
+
+    _step(diff) {
+        const n = this._apps.length;
+        if (n > 0)
+            this._select((this._index + diff + n) % n);
+    }
+
+    // Open the app here: a new window when it can have one, rather than
+    // jumping to one on another workspace
+    _launch(index) {
+        const app = this._apps[index];
+        if (!app)
+            return;
+        if (app.state === Shell.AppState.STOPPED || !app.can_open_new_window())
+            app.activate();
+        else
+            app.open_new_window(-1);
+        this.emit('launched');
+    }
+
+    _onKeyPress(event) {
+        switch (event.get_key_symbol()) {
+        case Clutter.KEY_Escape:
+            this._entry.text = '';
+            return Clutter.EVENT_STOP;
+        case Clutter.KEY_Return:
+        case Clutter.KEY_KP_Enter:
+            this._launch(this._index);
+            return Clutter.EVENT_STOP;
+        case Clutter.KEY_Right:
+        case Clutter.KEY_Down:
+        case Clutter.KEY_Tab:
+            this._step(1);
+            return Clutter.EVENT_STOP;
+        case Clutter.KEY_Left:
+        case Clutter.KEY_Up:
+        case Clutter.KEY_ISO_Left_Tab:
+            this._step(-1);
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+}
+
 export class LanesExpose extends St.Widget {
     static [GObject.signals] = {
         'opened': {},
@@ -154,6 +342,9 @@ export class LanesExpose extends St.Widget {
         this._generation = 0;
         this._focusIdleId = 0;
         this._followSelection = null;
+        this._glide = null;
+        this._glideTarget = null;
+        this._glideTimeline = null;
 
         // the workspace's own wallpaper, blurred and darkened
         this._backdrop = new Clutter.Actor({
@@ -210,6 +401,11 @@ export class LanesExpose extends St.Widget {
         this._title.clutter_text.ellipsize = Pango.EllipsizeMode.MIDDLE;
         this.add_child(this._title);
 
+        this._search = new AppSearch();
+        this._search.connect('ended', () => this._endSearch());
+        this._search.connect('launched', () => this.close());
+        this.add_child(this._search);
+
         // over the windows, under the top bar and taskbar, which stay
         // usable: clicking the lane again is how you leave
         Main.uiGroup.add_child(this);
@@ -230,6 +426,7 @@ export class LanesExpose extends St.Widget {
             if (this._focusIdleId)
                 GLib.source_remove(this._focusIdleId);
             this._focusIdleId = 0;
+            this._stopGlide();
             this._releaseGrab();
             this._bgManager.destroy();
             this._bgManager = null;
@@ -298,6 +495,8 @@ export class LanesExpose extends St.Widget {
             return;
 
         this._closing = true;
+        this._endSearch();
+        this._stopGlide();
         this._releaseGrab();
         this._ring.visible = false;
         this._title.visible = false;
@@ -372,6 +571,7 @@ export class LanesExpose extends St.Widget {
         if (workspace === this._workspace)
             return;
 
+        this._endSearch();
         this._setWorkspace(workspace);
         this._windowsGroup.destroy_all_children();
         this._items.clear();
@@ -379,6 +579,45 @@ export class LanesExpose extends St.Widget {
         this._selected = this._followSelection ?? null;
         this._mode = Mode.OPEN;
         this._sync(true);
+    }
+
+    // Start searching for an app with the first letter typed
+    _beginSearch(character) {
+        this._search.begin(character);
+
+        const work = this._workspace.get_work_area_for_monitor(this._monitor.index);
+        const [, width] = this._search.get_preferred_width(-1);
+        this._search.set_position(
+            Math.round(work.x - this._monitor.x + (work.width - width) / 2),
+            Math.round(work.y - this._monitor.y + work.height / 4));
+        this._search.opacity = 0;
+        this._search.ease({
+            opacity: 255,
+            duration: SEARCH_FADE_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+        this._fadeWindows(SEARCHING_OPACITY);
+        this._syncSelection();
+    }
+
+    // Back to the windows
+    _endSearch() {
+        if (!this._search.visible)
+            return;
+        this._search.reset();
+        this._fadeWindows(255);
+        if (this.isOpen) {
+            global.stage.set_key_focus(this);
+            this._syncSelection();
+        }
+    }
+
+    _fadeWindows(opacity) {
+        this._windowsGroup.ease({
+            opacity,
+            duration: SEARCH_FADE_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
     }
 
     _releaseGrab() {
@@ -482,7 +721,9 @@ export class LanesExpose extends St.Widget {
         });
         const holder = new Clutter.Actor();
         holder.add_child(new Clutter.Clone({
-            source: actor,
+            // PaperWM clips windows to the display's edge, and a clone of the
+            // window's actor would be cut off too; its contents aren't
+            source: stripPosition(window) ? actor.get_first_child() ?? actor : actor,
             x: buffer.x - frame.x,
             y: buffer.y - frame.y,
             width: buffer.width,
@@ -533,9 +774,13 @@ export class LanesExpose extends St.Widget {
     // Where the window really is: what the exposé opens from and closes to
     _realSlot(window) {
         const frame = window.get_frame_rect();
+        // relative to the display; PaperWM parks windows scrolled out of
+        // view away from their place in the strip
+        const [x, y] = stripPosition(window) ??
+            [frame.x - this._monitor.x, frame.y - this._monitor.y];
         return {
-            cx: frame.x - this._monitor.x + frame.width / 2,
-            cy: frame.y - this._monitor.y + frame.height / 2,
+            cx: x + frame.width / 2,
+            cy: y + frame.height / 2,
             scale: 1,
             opacity: 255,
         };
@@ -563,7 +808,7 @@ export class LanesExpose extends St.Widget {
             }
             this._moveItem(item, slot, duration);
         });
-        this._syncSelection(duration);
+        this._syncSelection();
     }
 
     _applySlot(item, slot) {
@@ -591,10 +836,11 @@ export class LanesExpose extends St.Widget {
     }
 
     // The ring and title follow the selected window
-    _syncSelection(duration) {
+    _syncSelection() {
         const window = this._selected;
         const slot = window ? this._slots?.get(window) : null;
-        if (!slot) {
+        if (!slot || this._search.visible) {
+            this._stopGlide();
             this._ring.visible = false;
             this._title.visible = false;
             return;
@@ -605,27 +851,7 @@ export class LanesExpose extends St.Widget {
         const height = frame.height * slot.scale;
         const scale = this._scale();
 
-        const pad = RING_WIDTH * scale;
-        const ring = {
-            x: Math.round(slot.cx - width / 2 - pad),
-            y: Math.round(slot.cy - height / 2 - pad),
-            width: Math.round(width + 2 * pad),
-            height: Math.round(height + 2 * pad),
-        };
-        if (!this._ring.visible) {
-            this._ring.set(ring);
-            this._ring.opacity = 0;
-            this._ring.visible = true;
-        }
-        this._ring.ease({
-            ...ring,
-            opacity: 255,
-            duration,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-        });
-
         this._title.text = window.title ?? '';
-        this._title.visible = true;
         const maxWidth = Math.max(width, 200 * scale);
         this._title.set_width(-1);
         const [, natWidth] = this._title.get_preferred_width(-1);
@@ -634,23 +860,107 @@ export class LanesExpose extends St.Widget {
         const [, titleHeight] = this._title.get_preferred_height(titleWidth);
         const area = this._area();
         const top = slot.cy + height / 2 + TITLE_GAP * scale;
+
+        const pad = RING_WIDTH * scale;
+        this._glideTo({
+            cx: slot.cx,
+            cy: slot.cy,
+            width: width + 2 * pad,
+            height: height + 2 * pad,
+            titleY: Math.min(top, area.y + area.height + GRID_MARGIN * scale - titleHeight),
+        });
+
+        if (!this._ring.visible) {
+            this._ring.opacity = 0;
+            this._ring.visible = true;
+            this._title.visible = true;
+            this._ring.ease({
+                opacity: 255,
+                duration: RING_FADE_TIME,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+        }
+    }
+
+    // Move the ring and title to @target. They carry their speed over when
+    // the target changes on the way, so passing over several windows is
+    // one smooth movement.
+    _glideTo(target) {
+        this._glideTarget = target;
+        const {enableAnimations} = St.Settings.get();
+        if (!this._ring.visible || !enableAnimations) {
+            this._stopGlide();
+            this._glide = Object.fromEntries(
+                Object.entries(target).map(([k, value]) => [k, {value, speed: 0}]));
+            this._applyGlide();
+            return;
+        }
+
+        this._applyGlide();
+        if (this._glideTimeline)
+            return;
+        this._glideTimeline = new Clutter.Timeline({
+            actor: this,
+            duration: 1000,
+            repeat_count: -1,
+        });
+        this._glideTimeline.connect('new-frame', t => this._glideFrame(t.get_delta()));
+        this._glideTimeline.start();
+    }
+
+    // A critically damped spring: gets there without overshooting
+    _glideFrame(elapsed) {
+        const dt = elapsed / St.Settings.get().slowDownFactor;
+        const rate = 2 / GLIDE_TIME;
+        const decay = Math.exp(-rate * dt);
+        let moving = false;
+        for (const [key, state] of Object.entries(this._glide)) {
+            const end = this._glideTarget[key];
+            const offset = state.value - end;
+            const pull = (state.speed + rate * offset) * dt;
+            state.value = end + (offset + pull) * decay;
+            state.speed = (state.speed - rate * pull) * decay;
+            if (Math.abs(state.value - end) > 0.5 || Math.abs(state.speed) > 0.02)
+                moving = true;
+            else
+                Object.assign(state, {value: end, speed: 0});
+        }
+        this._applyGlide();
+        if (!moving)
+            this._stopGlide();
+    }
+
+    _applyGlide() {
+        const {cx, cy, width, height, titleY} = this._glide;
+        this._ring.set({
+            x: Math.round(cx.value - width.value / 2),
+            y: Math.round(cy.value - height.value / 2),
+            width: Math.round(width.value),
+            height: Math.round(height.value),
+        });
+        const titleWidth = this._title.width;
         this._title.set_position(
-            Math.round(Math.clamp(slot.cx - titleWidth / 2, 0, this.width - titleWidth)),
-            Math.round(Math.min(top, area.y + area.height + GRID_MARGIN * scale - titleHeight)));
+            Math.round(Math.clamp(cx.value - titleWidth / 2, 0, this.width - titleWidth)),
+            Math.round(titleY.value));
+    }
+
+    _stopGlide() {
+        this._glideTimeline?.stop();
+        this._glideTimeline = null;
     }
 
     _select(window) {
         if (this._selected === window)
             return;
         this._selected = window;
-        this._syncSelection(STEP_TIME / 2);
+        this._syncSelection();
     }
 
     _updateHint() {
         if (this._windows.length === 0)
-            this._hint.text = _('No windows on this workspace');
+            this._hint.text = _('No windows on this workspace · Type to open an app');
         else
-            this._hint.text = _('Click a window to bring it forward · Super+Shift+Page Up/Down to move it · Scroll to switch workspace');
+            this._hint.text = _('Click a window to bring it forward · Type to open an app · Super+Shift+Page Up/Down to move it · Scroll to switch workspace');
         this._placeHeading();
     }
 
@@ -724,7 +1034,9 @@ export class LanesExpose extends St.Widget {
             return Clutter.EVENT_PROPAGATE;
         // presses on a window still reach us (St.Button uses a gesture),
         // but the window handles them
-        this._pressedEmpty = !this._windowsGroup.contains(global.stage.get_event_actor(event));
+        const target = global.stage.get_event_actor(event);
+        this._pressedEmpty = !this._windowsGroup.contains(target) &&
+            !this._search.contains(target);
         return this._pressedEmpty ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
     }
 
@@ -750,6 +1062,10 @@ export class LanesExpose extends St.Widget {
             return Clutter.EVENT_STOP;
         }
 
+        // the search box has the keyboard
+        if (this._search.visible)
+            return Clutter.EVENT_PROPAGATE;
+
         switch (event.get_key_symbol()) {
         case Clutter.KEY_Escape:
             this.close();
@@ -774,6 +1090,16 @@ export class LanesExpose extends St.Widget {
             return Clutter.EVENT_STOP;
         case Clutter.KEY_Up:
             this._rowStep(-1);
+            return Clutter.EVENT_STOP;
+        }
+
+        // anything else that types a character looks for an app
+        const modifiers = Clutter.ModifierType.CONTROL_MASK |
+            Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.MOD4_MASK |
+            Clutter.ModifierType.SUPER_MASK;
+        const character = event.get_key_unicode();
+        if (!(event.get_state() & modifiers) && character && /[\p{L}\p{N}\p{P}\p{S}]/u.test(character)) {
+            this._beginSearch(character);
             return Clutter.EVENT_STOP;
         }
         return Clutter.EVENT_PROPAGATE;

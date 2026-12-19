@@ -28,7 +28,7 @@ and dragging a window so its button re-sorts](screenshots/workspace-lanes-demo.g
   windows out over the workspace's wallpaper, in the same order as the
   lane. Click a window to bring it forward, or click the lane again (or
   press Esc) to leave. Scrolling still switches workspace, and the exposé
-  follows along. It's separate from GNOME's overview: Super still opens
+  follows along. Start typing to find an app and open it there. It's separate from GNOME's overview: Super still opens
   that.
 - **An applications menu in the corner.** A button at the bottom left
   opens a Start-menu-style list of your favourite apps and apps by
