@@ -285,7 +285,7 @@ class TaskbarPage extends Adw.PreferencesPage {
         for (const key of ['layout', 'grouping-mode', 'show-on-all-monitors',
             'display-all-workspaces', 'minimize-on-click',
             'show-workspace-numbers', 'show-apps-menu',
-            'four-finger-workspace-swipe'])
+            'four-finger-workspace-swipe', 'fixed-width-buttons'])
             this._actionGroup.add_action(this._settings.create_action(key));
 
         const layoutGroup = new Adw.PreferencesGroup({
@@ -297,7 +297,7 @@ class TaskbarPage extends Adw.PreferencesPage {
         addRadioRows(layoutGroup, 'taskbar.layout', [{
             value: 'sections',
             title: _('Workspace lanes'),
-            subtitle: _('One even-width lane per workspace. Hover a lane to preview it.'),
+            subtitle: _('One lane per workspace. Hover a lane to preview it.'),
         }, {
             value: 'list',
             title: _('Window list'),
@@ -316,6 +316,31 @@ class TaskbarPage extends Adw.PreferencesPage {
         });
         settings.bind('preview-delay', delayRow, 'value', Gio.SettingsBindFlags.DEFAULT);
         layoutGroup.add(delayRow);
+
+        const singleRow = choiceRow(settings, 'single-lane-width', {
+            'half': _('Even lanes'),
+            'two-thirds': _('A third'),
+            'five-sixths': _('A sixth'),
+        }, _('Spare workspace width'),
+        _('How much of the taskbar the empty workspace takes while one is in use; it grows towards the others’ width as more are used'));
+        const syncSingleRow = () => {
+            singleRow.sensitive = settings.get_string('layout') === 'sections';
+        };
+        settings.connect('changed::layout', syncSingleRow);
+        syncSingleRow();
+        layoutGroup.add(singleRow);
+
+        layoutGroup.add(choiceRow(settings, 'active-lane-click', {
+            'windows': _('Show its windows'),
+            'apps': _('Show apps'),
+        }, _('Clicking the current workspace'),
+        _('What a click on empty space in the current workspace’s lane does')));
+
+        layoutGroup.add(new Adw.SwitchRow({
+            title: _('Standard-width buttons'),
+            subtitle: _('Window buttons are at most a third of their lane wide instead of filling it'),
+            action_name: 'taskbar.fixed-width-buttons',
+        }));
 
         layoutGroup.add(new Adw.SwitchRow({
             title: _('Show workspace numbers'),

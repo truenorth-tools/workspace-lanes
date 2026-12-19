@@ -158,7 +158,7 @@ function sheetFor(index, hex, light, level) {
         css += `
 ${ws}.lanes-section { background-color: ${muted(t.section)}; }
 ${ws}.lanes-section:hover { background-color: ${muted(t.section + 0.05)}; }
-${ws}.lanes-section.active { background-color: ${vivid(t.sectionActive)}; box-shadow: inset 0 2px 0 0 ${vivid(level.taskbar)}; }
+${ws}.lanes-section.active { background-color: ${vivid(t.sectionActive)}; box-shadow: inset 0 1px 0 0 ${vivid(level.taskbar * 0.4)}; }
 ${ws} .lanes-section-label { background-color: ${muted(t.button)}; }
 ${ws}.lanes-section.active .lanes-section-label,
 ${ws}.lanes-ws-group.active .lanes-section-label { background-color: ${vivid(t.focused)}; }

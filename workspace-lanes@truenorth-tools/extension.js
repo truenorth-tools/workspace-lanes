@@ -61,6 +61,9 @@ const PREVIEW_CLOSE_DELAY = 250;
 // natural width, the same as Window List.
 const SECTION_LABEL_MIN = 110;
 const LIST_LABEL_MIN = 250;
+// With fixed-width-buttons, a lane's buttons are at most this fraction of
+// the lane's width, so a few windows don't stretch across all of it
+const FIXED_BUTTON_FRACTION = 1 / 3;
 const ICON_BUTTON_WIDTH = 42;
 
 const GroupingMode = {
@@ -424,6 +427,37 @@ class ButtonRow extends St.Widget {
         return groups;
     }
 
+    // In a filling row, cap each button at FIXED_BUTTON_FRACTION of the
+    // row so a few windows don't stretch across all of it: the box of
+    // buttons is allocated only as wide as they need, see vfunc_allocate
+    _applyButtonCap() {
+        const capped = this._fill && this._settings.get_boolean('fixed-width-buttons');
+        if (capped === !!this._capped)
+            return;
+        this._capped = capped;
+        this.queue_relayout();
+    }
+
+    vfunc_allocate(box) {
+        super.vfunc_allocate(box);
+        if (!this._capped)
+            return;
+        const n = this._box.get_children().filter(c => c.visible).length;
+        if (n === 0)
+            return;
+        const width = box.get_width();
+        const [boxMin] = this._box.get_preferred_width(box.get_height());
+        const wanted = Math.max(Math.round(n * width * FIXED_BUTTON_FRACTION), Math.ceil(boxMin));
+        if (wanted >= width)
+            return;
+        const childBox = this._box.get_allocation_box();
+        if (this.get_text_direction() === Clutter.TextDirection.RTL)
+            childBox.x1 = childBox.x2 - wanted;
+        else
+            childBox.x2 = childBox.x1 + wanted;
+        this._box.allocate(childBox);
+    }
+
     _computeStage(groups) {
         const nWindows = this._windows.length;
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
@@ -526,6 +560,7 @@ class ButtonRow extends St.Widget {
             button.minimizeOnClick = minimizeOnClick;
             button.setIconOnly(stage.iconOnly);
         }
+        this._applyButtonCap();
 
         // drop bands left empty (ones still holding a closing button
         // go next time)
@@ -538,11 +573,136 @@ class ButtonRow extends St.Widget {
     }
 }
 
-// Lays children out side by side at exactly equal widths, whatever they
-// contain
+// The empty lane's width while one workspace is busy, as a fraction of a
+// busy lane's, by single-lane-width ('half' = even lanes)
+const SPARE_RATIO = {
+    'half': 1,
+    'two-thirds': 1 / 2, // busy ⅔ of the bar, empty ⅓
+    'five-sixths': 1 / 5, // busy ⅚, empty ⅙
+};
+// Each extra busy workspace closes this much of the remaining gap between
+// the empty lane and a busy one, so it grows slowly towards the same width
+// without ever reaching it
+const SPARE_GROWTH = 0.2;
+// An empty lane never gets narrower than this (logical pixels), so it
+// stays easy to click and drop onto
+const MIN_EMPTY_LANE = 96;
+// How long the pointer rests on a lane's empty space before the hint shows
+// what clicking does (ms)
+const CLICK_HINT_DELAY = 600;
+
+// Open the desktop's own list of applications. Kept in one place so other
+// launchers can be slotted in later.
+function showApplications() {
+    if (Main.overview.visible && Main.overview.dash?.showAppsButton?.checked)
+        Main.overview.hide();
+    else
+        Main.overview.showApps();
+}
+
+// How long lanes take to slide to new widths (ms)
+const LANE_RESIZE_TIME = 250;
+
+// Lays children out side by side. Lanes in use are all the same width;
+// empty lanes are a fraction of that, set with setWeights(). Changes slide
+// into place rather than jump.
 class EqualColumnsLayout extends Clutter.LayoutManager {
     static {
         GObject.registerClass(this);
+    }
+
+    _counts = null;
+    _ratio = 1;
+    _keys = [];
+    // what each key's column shows now, and where a slide started
+    _current = new Map();
+    _from = null;
+    _progress = 1;
+    _timeline = null;
+
+    // @counts: per visible child, in order, > 0 when the lane is in use;
+    // @keys: something identifying each lane across rebuilds (its
+    // workspace), so a slide can follow lanes that come and go; @ratio: an
+    // empty lane's width as a fraction of a busy one's, while one is busy;
+    // @actor: the container, which drives the slide
+    setWeights(counts, ratio, keys, actor) {
+        if (ratio === this._ratio &&
+            counts.length === this._counts?.length &&
+            counts.every((c, i) => c === this._counts[i]) &&
+            keys.every((k, i) => k === this._keys[i]))
+            return;
+
+        // start from what's on screen; new lanes grow from nothing
+        const from = keys.map(k => this._current.get(k) ?? 0);
+        const total = from.reduce((a, b) => a + b, 0);
+        this._counts = counts;
+        this._ratio = ratio;
+        this._keys = keys;
+
+        const {enableAnimations, slowDownFactor} = St.Settings.get();
+        const duration = LANE_RESIZE_TIME * slowDownFactor;
+        if (total <= 0 || !enableAnimations || !actor.mapped || duration <= 0) {
+            this._timeline?.stop();
+            this._from = null;
+            this._progress = 1;
+            this.layout_changed();
+            return;
+        }
+
+        this._from = from.map(f => f / total);
+        this._progress = 0;
+        this._timeline?.stop();
+        this._timeline = new Clutter.Timeline({actor, duration});
+        this._timeline.set_progress_mode(Clutter.AnimationMode.EASE_OUT_QUAD);
+        this._timeline.connect('new-frame', t => {
+            this._progress = t.get_progress();
+            this.layout_changed();
+        });
+        this._timeline.connect('completed', () => {
+            this._progress = 1;
+            this._from = null;
+            this._timeline = null;
+            this.layout_changed();
+        });
+        this._timeline.start();
+    }
+
+    // Each column's resting width as a fraction of @width
+    _target(n, width) {
+        const counts = this._counts;
+        const even = Array(n).fill(1 / n);
+        if (this._ratio >= 1 || counts?.length !== n)
+            return even;
+
+        const busy = counts.filter(c => c > 0).length;
+        const empty = n - busy;
+        if (busy === 0 || empty === 0)
+            return even;
+
+        // 1/5, 0.36, 0.49, 0.59 … of a busy lane, with ⅙ to start
+        const ratio = 1 - (1 - this._ratio) * (1 - SPARE_GROWTH) ** (busy - 1);
+        let busyShare = 1 / (busy + empty * ratio);
+        let emptyShare = busyShare * ratio;
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const minShare = Math.min(MIN_EMPTY_LANE * scale / width, 1 / n);
+        if (emptyShare < minShare) {
+            emptyShare = minShare;
+            busyShare = (1 - empty * emptyShare) / busy;
+        }
+        return counts.map(c => c > 0 ? busyShare : emptyShare);
+    }
+
+    // Where the columns are this frame, part way through any slide
+    _fractions(n, width) {
+        const target = this._target(n, width);
+        const from = this._from?.length === n ? this._from : null;
+        const p = this._progress;
+        const fractions = from ? target.map((t, i) => from[i] + (t - from[i]) * p) : target;
+        if (this._keys.length === n) {
+            this._current = new Map();
+            this._keys.forEach((k, i) => this._current.set(k, fractions[i]));
+        }
+        return fractions;
     }
 
     vfunc_get_preferred_width(_container, _forHeight) {
@@ -566,14 +726,21 @@ class EqualColumnsLayout extends Clutter.LayoutManager {
             return;
 
         const rtl = container.get_text_direction() === Clutter.TextDirection.RTL;
-        const columnWidth = box.get_width() / n;
+        const width = box.get_width();
+        const fractions = this._fractions(n, width);
+        if (rtl)
+            fractions.reverse();
+        // where each column starts, as a fraction of the width
+        const edges = [0];
+        fractions.forEach(f => edges.push(edges.at(-1) + f));
+        edges[n] = 1;
         children.forEach((child, i) => {
             const column = rtl ? n - 1 - i : i;
+            const x1 = Math.round(edges[column] * width);
+            const x2 = Math.round(edges[column + 1] * width);
             const childBox = new Clutter.ActorBox();
-            childBox.set_origin(box.x1 + Math.round(column * columnWidth), box.y1);
-            childBox.set_size(
-                Math.round((column + 1) * columnWidth) - Math.round(column * columnWidth),
-                box.get_height());
+            childBox.set_origin(box.x1 + x1, box.y1);
+            childBox.set_size(x2 - x1, box.get_height());
             child.allocate(childBox);
         });
     }
@@ -604,6 +771,10 @@ class Section extends St.Widget {
 
         this.index = index;
         this.workspace = global.workspace_manager.get_workspace_by_index(index);
+        this._settings = settings;
+        this._hint = null;
+        this._hintId = 0;
+        this.connect('destroy', () => this._hideHint());
 
         const box = new St.BoxLayout({x_expand: true, y_expand: true});
         this.add_child(box);
@@ -646,7 +817,57 @@ class Section extends St.Widget {
         return !findAncestor(target, this, a => a instanceof St.Button);
     }
 
+    // A label above the pointer saying what a click on the active lane's
+    // empty space does, once the pointer rests there
+    vfunc_motion_event(event) {
+        if (this.shown && this._onEmptySpace(event)) {
+            if (!this._hint && !this._hintId) {
+                this._hintId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CLICK_HINT_DELAY, () => {
+                    this._hintId = 0;
+                    this._showHint();
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
+        } else {
+            this._hideHint();
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    vfunc_leave_event(event) {
+        this._hideHint();
+        return super.vfunc_leave_event(event);
+    }
+
+    _showHint() {
+        if (!this.hover || !this.shown || Main.overview.visible)
+            return;
+        const text = this._settings.get_string('active-lane-click') === 'apps'
+            ? _('Show apps') : _('Show windows');
+        this._hint = new St.Label({style_class: 'dash-label lanes-click-hint', text, opacity: 0});
+        Main.layoutManager.addTopChrome(this._hint);
+
+        const [px] = global.get_pointer();
+        const [, sy] = this.get_transformed_position();
+        const [, , natWidth, natHeight] = this._hint.get_preferred_size();
+        const monitor = Main.layoutManager.findMonitorForActor(this);
+        let x = Math.round(px - natWidth / 2);
+        if (monitor)
+            x = Math.max(monitor.x, Math.min(x, monitor.x + monitor.width - natWidth));
+        this._hint.set_position(x, Math.round(sy - natHeight - 6));
+        this._hint.ease({opacity: 255, duration: 150, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+    }
+
+    _hideHint() {
+        if (this._hintId)
+            GLib.source_remove(this._hintId);
+        this._hintId = 0;
+        this._hint?.destroy();
+        this._hint = null;
+    }
+
     vfunc_button_press_event(event) {
+        this._hideHint();
         this._pressed = event.get_button() === Clutter.BUTTON_PRIMARY &&
             this._onEmptySpace(event);
         return this._pressed ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
@@ -827,15 +1048,20 @@ class Bar extends St.Widget {
             'changed::show-apps-menu', () => this._rebuild(),
             'changed::grouping-mode', () => this._resyncRows(),
             'changed::minimize-on-click', () => this._resyncRows(),
+            'changed::fixed-width-buttons', () => this._resyncRows(),
             'changed::display-all-workspaces', () => this.sync(null),
             'changed::color-workspaces', () => this._syncColors(),
             'changed::switcher-width', () => this._applySwitcherWidth(),
             'changed::embed-previews', () => this._updateDividerVisibility(),
+            'changed::single-lane-width', () => this._updateLaneWidths(),
             this);
         this._syncColors();
 
         switcher.connectObject('changed',
             () => this._syncThumbnailHighlight(), this);
+
+        global.workspace_manager.connectObject('active-workspace-changed',
+            () => this._updateLaneWidths(), this);
 
         model.connectObject('changed',
             (m, newWindows) => {
@@ -1019,7 +1245,7 @@ class Bar extends St.Widget {
             const section = new Section(workspace.index(), this._settings,
                 this._switcher, number);
             section.connect('notify::hover', () => this._onSectionHover(section));
-            section.connect('clicked-active', () => this._toggleExpose(section.workspace));
+            section.connect('clicked-active', () => this._onActiveClicked(section.workspace));
             section.row.connect('button-hover',
                 (row, windows) => this._onButtonHover(section, windows));
             this._watchRowDrags(section.row);
@@ -1027,6 +1253,20 @@ class Bar extends St.Widget {
             this._sectionsBox.add_child(section);
             this._sections.push(section);
         });
+    }
+
+    // Size the lanes by what they hold: see EqualColumnsLayout
+    _updateLaneWidths(buckets = this._lastBuckets) {
+        this._lastBuckets = buckets;
+        if (!this._sections || !this._sectionsBox || !buckets)
+            return;
+        // the workspace on screen counts as in use, so clicking the spare
+        // lane widens it straight away
+        const counts = this._sections.map(s =>
+            (buckets.get(s.workspace)?.length ?? 0) + (s.shown ? 1 : 0));
+        const ratio = SPARE_RATIO[this._settings.get_string('single-lane-width')] ?? 1;
+        this._sectionsBox.layout_manager.setWeights(counts, ratio,
+            this._sections.map(s => s.workspace), this._sectionsBox);
     }
 
     _sectionsStale() {
@@ -1068,6 +1308,7 @@ class Bar extends St.Widget {
                 section.row.setWindows(buckets.get(section.workspace).sort(compareSpatial),
                     newWindows);
             });
+            this._updateLaneWidths(buckets);
         } else if (this._row) {
             const workspace = workspaceManager.get_active_workspace();
             const showAll = this._settings.get_boolean('display-all-workspaces') ||
@@ -1124,7 +1365,16 @@ class Bar extends St.Widget {
     // Called by a switcher thumbnail clicked while its workspace is
     // already the current one
     _lanesOnActiveTargetClicked(target) {
-        this._toggleExpose(target.workspace);
+        this._onActiveClicked(target.workspace);
+    }
+
+    // The current workspace's lane or thumbnail clicked again: its windows
+    // spread out, or the app list, by active-lane-click
+    _onActiveClicked(workspace) {
+        if (this._settings.get_string('active-lane-click') === 'apps')
+            showApplications();
+        else
+            this._toggleExpose(workspace);
     }
 
     // Lanes exposé (expose.js): the current workspace's windows spread
@@ -1635,6 +1885,7 @@ class Bar extends St.Widget {
         this._setDragHoverSection(null);
 
         this._model.disconnectObject(this);
+        global.workspace_manager.disconnectObject(this);
         this._switcher.disconnectObject(this);
         this._mutterSettings.disconnectObject(this);
         this._settings.disconnectObject(this);

@@ -25,6 +25,15 @@ SPDX-License-Identifier: GPL-2.0-or-later
     <value value="1" nick="recolor"/>
     <value value="2" nick="gradient"/>
   </enum>
+  <enum id="org.gnome.shell.extensions.workspace-lanes.SingleLaneWidth">
+    <value value="0" nick="half"/>
+    <value value="1" nick="two-thirds"/>
+    <value value="2" nick="five-sixths"/>
+  </enum>
+  <enum id="org.gnome.shell.extensions.workspace-lanes.ActiveLaneClick">
+    <value value="0" nick="windows"/>
+    <value value="1" nick="apps"/>
+  </enum>
   <schema id="org.gnome.shell.extensions.workspace-lanes"
           path="/org/gnome/shell/extensions/workspace-lanes/">
     <key name="layout"
@@ -194,6 +203,37 @@ SPDX-License-Identifier: GPL-2.0-or-later
       <description>
         Does what Super+Alt+Left/Right does. Useful when another extension,
         such as PaperWM, has taken over GNOME's own workspace swipe.
+      </description>
+    </key>
+    <key name="active-lane-click"
+         enum="org.gnome.shell.extensions.workspace-lanes.ActiveLaneClick">
+      <default>'windows'</default>
+      <summary>What clicking the current workspace's lane does</summary>
+      <description>
+        Clicking empty space in the current workspace's lane (or its
+        switcher thumbnail): “windows” spreads out its windows,
+        “apps” opens the list of applications.
+      </description>
+    </key>
+    <key name="fixed-width-buttons" type="b">
+      <default>true</default>
+      <summary>Give window buttons a standard width</summary>
+      <description>
+        In the workspace lanes layout, cap each window button at a third of
+        its lane's width instead of stretching the buttons to fill
+        their lane. They still shrink when the lane runs out of room.
+      </description>
+    </key>
+    <key name="single-lane-width"
+         enum="org.gnome.shell.extensions.workspace-lanes.SingleLaneWidth">
+      <default>'five-sixths'</default>
+      <summary>How wide the empty workspace's lane is</summary>
+      <description>
+        In the workspace lanes layout, lanes with windows are all the same
+        width. “half” makes the empty workspace's lane that width too.
+        “two-thirds” and “five-sixths” give it a third or a sixth of the
+        taskbar while one workspace is in use; as more are used it grows
+        slowly towards the others' width without reaching it.
       </description>
     </key>
   </schema>
