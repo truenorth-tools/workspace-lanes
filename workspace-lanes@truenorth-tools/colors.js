@@ -120,12 +120,14 @@ function sheetFor(index, hex, light, level) {
     const vividS = s * 1.2 + 0.05;
     const vivid = (a, dl = 0) => hsla(h, vividS, l + dl, a);
     const muted = (a, dl = 0) => hsla(h, s * 0.7, l + dl, a);
+    // unfocused window buttons: a little more saturated than the lane
+    const rest = (a, dl = 0) => hsla(h, s * 0.85, l + dl, a);
 
     // how strongly things are tinted at "medium", tuned so labels stay
     // readable
     const base = light
-        ? {section: 0.1, sectionActive: 0.2, button: 0.22, hover: 0.32, focused: 0.5, focusedHover: 0.6}
-        : {section: 0.12, sectionActive: 0.22, button: 0.38, hover: 0.5, focused: 0.85, focusedHover: 0.95};
+        ? {section: 0.1, sectionActive: 0.2, button: 0.22, hover: 0.32, focused: 0.56, focusedHover: 0.66}
+        : {section: 0.12, sectionActive: 0.22, button: 0.38, hover: 0.5, focused: 0.92, focusedHover: 1};
     const t = Object.fromEntries(Object.entries(base)
         .map(([k, v]) => [k, v * level.taskbar]));
     // thumbnail windows: an outline and a see-through fill, so windows
@@ -158,17 +160,17 @@ function sheetFor(index, hex, light, level) {
         css += `
 ${ws}.lanes-section { background-color: ${muted(t.section)}; }
 ${ws}.lanes-section:hover { background-color: ${muted(t.section + 0.05)}; }
-${ws}.lanes-section.active { background-color: ${vivid(t.sectionActive)}; box-shadow: inset 0 1px 0 0 ${vivid(level.taskbar * 0.4)}; }
+${ws}.lanes-section.active { background-color: ${vivid(t.sectionActive)}; box-shadow: inset 0 2px 0 0 ${vivid(level.taskbar)}; }
 ${ws} .lanes-section-label { background-color: ${muted(t.button)}; }
 ${ws}.lanes-section.active .lanes-section-label,
 ${ws}.lanes-ws-group.active .lanes-section-label { background-color: ${vivid(t.focused)}; }
 ${ws}.lanes-ws-group { background-color: ${muted(t.section + 0.04)}; }
 ${ws}.lanes-ws-group.active { box-shadow: inset 0 2px 0 0 ${vivid(level.taskbar)}; }
-${ws} .window-button > StWidget { background-color: ${muted(t.button)}; }
-${ws} .window-button:hover > StWidget { background-color: ${muted(t.hover)}; }
+${ws} .window-button > StWidget { background-color: ${rest(t.button)}; }
+${ws} .window-button:hover > StWidget { background-color: ${rest(t.hover)}; }
 ${ws} .window-button.focused > StWidget { background-color: ${vivid(t.focused)}; }
 ${ws} .window-button.focused:hover > StWidget { background-color: ${vivid(t.focusedHover)}; }
-${ws} .window-button.minimized > StWidget { background-color: ${muted(t.button * 0.5)}; }
+${ws} .window-button.minimized > StWidget { background-color: ${rest(t.button * 0.5)}; }
 `;
     }
     if (level.preview) {
