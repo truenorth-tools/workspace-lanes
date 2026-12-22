@@ -8,7 +8,8 @@ are grouped by workspace (1 → n), then ordered left to right on screen,
 re-sorting live as you move them.
 
 ![Hovering lanes to preview workspaces, jumping to a window from a preview,
-and dragging a window so its button re-sorts](screenshots/workspace-lanes-demo.gif)
+dragging a window so its button re-sorts, and dragging a button to reorder
+it](screenshots/workspace-lanes-demo.gif)
 
 ## Highlights
 
@@ -89,11 +90,18 @@ grouped into one, with the yellow workspace's preview open](screenshots/3-crowde
 ![The window list layout, with the workspace switcher on the right and
 narrower thumbnails for empty workspaces](screenshots/4-window-list-layout.png)
 
+![A picture-in-picture video with its small button at the right of the
+taskbar, and the live view and controls shown on hovering
+it](screenshots/8-picture-in-picture.png)
+
 ![Dark style: the teal workspace tints the top bar, its lane and the
 wallpaper](screenshots/5-dark-style.png)
 
 ![The exposé: clicking the current workspace's lane again spreads its
 windows out, here with Files hovered](screenshots/6-expose.png)
+
+![Typing in the exposé finds apps to open on that
+workspace](screenshots/9-expose-search.png)
 
 ![The applications menu, opened from the bottom-left corner, with
 Favourites nearest the button](screenshots/7-apps-menu.png)
@@ -113,7 +121,7 @@ Settings buttons in the shell, such as Extension List's).
 - **Layout**: workspace lanes or window list, how long to hover before a
   preview opens, and whether lanes start with a workspace number.
 - **Lane details**: how wide the spare workspace's lane is, whether window
-  buttons keep a standard width (at most a third of their lane) or fill it,
+  buttons keep a standard width (leaving some of a quiet lane free) or fill it,
   and whether clicking the current workspace shows its windows or your apps.
 - **Picture-in-picture**: put its button at the right (default) or left of
   the taskbar, or keep it among the other windows.
