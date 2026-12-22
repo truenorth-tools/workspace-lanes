@@ -3,7 +3,7 @@
 A taskbar laid out like your desktop: one lane per workspace, with each
 lane's windows in the order they sit on screen.
 
-A GNOME Shell 50 extension that replaces the built-in Window List. Windows
+A GNOME Shell 50 and 51 extension that replaces the built-in Window List. Windows
 are grouped by workspace (1 → n), then ordered left to right on screen,
 re-sorting live as you move them.
 
@@ -28,8 +28,8 @@ and dragging a window so its button re-sorts](screenshots/workspace-lanes-demo.g
   windows out over the workspace's wallpaper, in the same order as the
   lane. Click a window to bring it forward, or click the lane again (or
   press Esc) to leave. Scrolling still switches workspace, and the exposé
-  follows along. Start typing to find an app and open it there. It's separate from GNOME's overview: Super still opens
-  that.
+  follows along. Start typing to find an app and open it there. It's
+  separate from GNOME's overview: Super still opens that.
 - **An applications menu in the corner.** A button at the bottom left
   opens a Start-menu-style list of your favourite apps and apps by
   category (adapted from GNOME's Applications Menu extension, which puts
@@ -67,9 +67,9 @@ bar.
   the divider before the switcher to give it more or less room
   (double-click the divider to reset it). Scrolling over the switcher
   changes workspace.
-- **Workspace lanes** (the default): the bar is split into one even-width
-  lane per workspace, and each window's button sits in its workspace's
-  lane. Crowded lanes collapse in stages: labels shrink, then buttons go
+- **Workspace lanes** (the default): the bar is split into one lane per
+  workspace, and each window's button sits in its workspace's lane. Lanes
+  with windows are all the same width; the spare empty one is narrower. Crowded lanes collapse in stages: labels shrink, then buttons go
   icon-only, then windows of the same app merge into one icon with a
   count. Hover a lane for a live preview of that workspace. Click a window
   in the preview to jump to it, or click its empty space to switch
@@ -112,6 +112,14 @@ Settings buttons in the shell, such as Extension List's).
 
 - **Layout**: workspace lanes or window list, how long to hover before a
   preview opens, and whether lanes start with a workspace number.
+- **Lane details**: how wide the spare workspace's lane is, whether window
+  buttons keep a standard width (at most a third of their lane) or fill it,
+  and whether clicking the current workspace shows its windows or your apps.
+- **Picture-in-picture**: put its button at the right (default) or left of
+  the taskbar, or keep it among the other windows.
+- **Four-finger workspace swipe** (off by default): swipe left or right to
+  switch workspace, for when another extension has taken over GNOME's own
+  swipe.
 - **Window grouping**: never, when space is limited (default), or always.
   Grouping stays within each workspace.
 - **Applications menu** (on by default): the apps button at the bottom
@@ -234,6 +242,7 @@ Close the window or press Ctrl+C to stop it.
 - `paperwm.js`: optional PaperWM support (reads PaperWM's layout when it's running)
 - `stripAlign.js`: with PaperWM, left, centre or right alignment for windows that don't fill the screen
 - `stripEdge.js`: with PaperWM, Super+Left/Right goes on to the next workspace at the end of the strip
+- `swipe.js`: the optional four-finger workspace swipe
 - `switcher.js`: follows the window selected in GNOME's Alt+` and Alt+Tab switchers
 - `colors.js`: workspace colour coding (generated stylesheet, top bar tint, accent colour)
 - `palette.js`: default colours and colour strengths, shared with the settings window
