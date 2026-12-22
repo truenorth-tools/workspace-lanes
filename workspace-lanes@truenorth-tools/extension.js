@@ -63,14 +63,13 @@ const PREVIEW_CLOSE_DELAY = 250;
 // natural width, the same as Window List.
 const SECTION_LABEL_MIN = 110;
 const LIST_LABEL_MIN = 250;
-// With fixed-width-buttons, each of a lane's buttons can take this fraction
-// of the lane, so three fill it and more shrink evenly
-const FIXED_BUTTON_FRACTION = 1 / 3;
-// One or two buttons may grow past that until together they take this much
-// of the lane, so narrow lanes don't leave their windows far apart...
+// With fixed-width-buttons, a lane's buttons together take at most this much
+// of it, however many there are, so some of the lane always stays free
 const FIXED_ROW_FRACTION = 5 / 6;
-// ...but no button gets wider than this fraction of the display: a third of
-// the lane when a single workspace is in use
+// One or two buttons stop growing before that, at a third of the lane or
+// this fraction of the display each, whichever is wider. The two are the
+// same when a single workspace is in use
+const FIXED_BUTTON_FRACTION = 1 / 3;
 const MAX_BUTTON_FRACTION = 5 / 18;
 const ICON_BUTTON_WIDTH = 42;
 
@@ -457,9 +456,9 @@ class ButtonRow extends St.Widget {
         return groups;
     }
 
-    // In a filling row, cap the buttons' width so a few windows don't
-    // stretch across all of it: the box of buttons is allocated only as
-    // wide as _cappedWidth() says, see vfunc_allocate
+    // In a filling row, cap the buttons' width so they don't stretch
+    // across all of it: the box of buttons is allocated only as wide as
+    // _cappedWidth() says, see vfunc_allocate
     _applyButtonCap() {
         const capped = this._fill && this._settings.get_boolean('fixed-width-buttons');
         if (capped === !!this._capped)
@@ -474,8 +473,8 @@ class ButtonRow extends St.Widget {
         while (bar && !(bar instanceof Bar))
             bar = bar.get_parent();
         const maxButton = (bar?._monitor.width ?? 0) * MAX_BUTTON_FRACTION;
-        return Math.round(Math.max(n * width * FIXED_BUTTON_FRACTION,
-            Math.min(width * FIXED_ROW_FRACTION, n * maxButton)));
+        return Math.round(Math.min(width * FIXED_ROW_FRACTION,
+            n * Math.max(width * FIXED_BUTTON_FRACTION, maxButton)));
     }
 
     vfunc_allocate(box) {

@@ -121,8 +121,8 @@ Settings buttons in the shell, such as Extension List's).
 - **Layout**: workspace lanes or window list, how long to hover before a
   preview opens, and whether lanes start with a workspace number.
 - **Lane details**: how wide the spare workspace's lane is, whether window
-  buttons keep a standard width (leaving some of a quiet lane free) or fill it,
-  and whether clicking the current workspace shows its windows or your apps.
+  buttons keep a standard width (leaving at least a sixth of each lane free) or
+  fill it, and whether clicking the current workspace shows its windows or your apps.
 - **Picture-in-picture**: put its button at the right (default) or left of
   the taskbar, or keep it among the other windows.
 - **Four-finger workspace swipe** (off by default): swipe left or right to

@@ -339,7 +339,7 @@ class TaskbarPage extends Adw.PreferencesPage {
 
         layoutGroup.add(new Adw.SwitchRow({
             title: _('Standard-width buttons'),
-            subtitle: _('One or two windows leave some of their lane free instead of filling it'),
+            subtitle: _('Windows leave at least a sixth of their lane free instead of filling it'),
             action_name: 'taskbar.fixed-width-buttons',
         }));
 
