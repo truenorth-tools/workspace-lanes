@@ -257,9 +257,10 @@ SPDX-License-Identifier: GPL-2.0-or-later
       <default>true</default>
       <summary>Give window buttons a standard width</summary>
       <description>
-        In the workspace lanes layout, cap each window button at a third of
-        its lane's width instead of stretching the buttons to fill
-        their lane. They still shrink when the lane runs out of room.
+        In the workspace lanes layout, one or two window buttons take up
+        to five sixths of their lane instead of stretching to fill it, and
+        none gets wider than a third of a lone workspace's lane. They
+        still shrink when the lane runs out of room.
       </description>
     </key>
     <key name="single-lane-width"
