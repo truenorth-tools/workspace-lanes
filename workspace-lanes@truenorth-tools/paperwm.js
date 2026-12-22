@@ -85,35 +85,42 @@ export function primaryWorkspace() {
 // Whether a fullscreen window covers @monitor (one of
 // Main.layoutManager.monitors), so its taskbar should hide. GNOME counts
 // a display as in fullscreen while a fullscreen window on it isn't
-// minimized, but when the user moves on to another window of the strip,
-// PaperWM hides the fullscreen one (or parks it at the display's edge)
-// without GNOME noticing, so the taskbar stayed hidden. With PaperWM the
-// fullscreen window must really show over the whole display; without it
-// GNOME's answer stands.
+// minimized, even when the user has moved on to another window of the
+// strip. So a window PaperWM tiles counts only while it is the selected
+// window of the strip the display shows, the rule PaperWM hides the top
+// bar by. Its position and visibility can't be used: it becomes fullscreen
+// before it has grown to the display's size, and PaperWM then hides it
+// behind a clone, for as long as nothing else moves the strip. Without
+// PaperWM, GNOME's answer stands.
 export function fullscreenCovers(monitor) {
     if (!monitor.inFullscreen)
         return false;
-    if (!active?.tiling)
+    const spaces = active?.tiling?.spaces;
+    if (!spaces)
         return true;
+    try {
+        const selected = spaces.monitors?.get(monitor)?.selectedWindow;
+        if (selected?.is_fullscreen() && !selected.minimized)
+            return true;
+    } catch (e) {
+        console.debug(`Workspace Lanes: can't read PaperWM's layout: ${e}`);
+        return true;
+    }
+    // floating windows, which PaperWM leaves where they are
     const workspace = global.workspace_manager.get_active_workspace();
-    return global.display.list_all_windows().some(window => {
-        if (!window.is_fullscreen() || window.minimized ||
-            !window.located_on_workspace(workspace) ||
-            !window.get_compositor_private()?.visible)
-            return false;
-        const rect = window.get_frame_rect();
-        return rect.x <= monitor.x && rect.y <= monitor.y &&
-            rect.x + rect.width >= monitor.x + monitor.width &&
-            rect.y + rect.height >= monitor.y + monitor.height;
-    });
+    return global.display.list_all_windows().some(window =>
+        window.is_fullscreen() && !window.minimized && !inStrip(window) &&
+        window.get_monitor() === monitor.index &&
+        window.located_on_workspace(workspace) &&
+        window.get_compositor_private()?.visible);
 }
 
-// The window actors whose showing or hiding can change fullscreenCovers()
-export function fullscreenActors() {
+// The window actors to watch for changes to fullscreenCovers() that GNOME
+// doesn't report (none without PaperWM)
+export function watchableActors() {
     if (!active?.tiling)
         return [];
     return global.display.list_all_windows()
-        .filter(w => w.is_fullscreen())
         .map(w => w.get_compositor_private())
         .filter(Boolean);
 }
@@ -220,6 +227,7 @@ export function reorderInStrip(window, windows) {
 // - 'changed': PaperWM started or stopped, a strip changed order or
 //   moved to another display, or a display shows another workspace
 // - 'switcher-select' (popup, window): PaperWM's Alt+Tab selected @window
+// - 'strip-select': a strip selected another window
 // - 'navigator-select' (window): moving with Super held selected @window,
 //   or null when it finished
 export class PaperWMWatcher extends Signals.EventEmitter {
@@ -292,6 +300,8 @@ export class PaperWMWatcher extends Signals.EventEmitter {
                 original => function (name, ...args) {
                     const result = original.call(this, name, ...args);
                     try {
+                        if (name === 'select')
+                            self.emit('strip-select');
                         if (name === 'select' && navigator.navigating)
                             self.emit('navigator-select', this.selectedWindow ?? null);
                         else if (STRIP_CHANGES.includes(name))

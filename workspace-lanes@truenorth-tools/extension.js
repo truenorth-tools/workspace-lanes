@@ -36,7 +36,7 @@ import {SwitcherDivider} from './divider.js';
 import {PipButton, isPip} from './pip.js';
 import {SettingsWindowFocus} from './settingsWindow.js';
 import {
-    PaperWMWatcher, fullscreenActors, fullscreenCovers, inStrip, primaryWorkspace, reorderInStrip, secondaryWorkspaces, windowMonitor,
+    PaperWMWatcher, fullscreenCovers, inStrip, primaryWorkspace, reorderInStrip, secondaryWorkspaces, watchableActors, windowMonitor,
 } from './paperwm.js';
 import {clearCustomOrder, setCustomOrder, sortWindows} from './windowOrder.js';
 import {SwitcherWatcher} from './switcher.js';
@@ -980,7 +980,7 @@ class Bar extends St.Widget {
         // fullscreen windows PaperWM has hidden to show other windows
         Main.layoutManager.addChrome(this, {affectsStruts: true});
         this._tracksFullscreen = !inOverview;
-        this._fullscreenActors = new Set();
+        this._watchedActors = new Set();
 
         Main.uiGroup.set_child_above_sibling(this, Main.layoutManager.panelBox);
         Main.ctrlAltTabManager.addGroup(this, _('Workspace Lanes'), 'start-here-symbolic');
@@ -1728,31 +1728,38 @@ class Bar extends St.Widget {
     // Hide while a fullscreen window covers this display, as GNOME's
     // trackFullscreen does (only outside the overview, which shows the bar)
     _updateFullscreen() {
-        this._watchFullscreenActors();
+        this._watchFullscreen();
         if (!this._tracksFullscreen)
             return;
         this.visible = !(global.window_group.visible &&
                          fullscreenCovers(this._monitor));
     }
 
-    // PaperWM shows and hides fullscreen windows as the user moves along
-    // the strip, which GNOME doesn't report, so watch their actors
-    _watchFullscreenActors() {
-        const actors = new Set(fullscreenActors());
-        for (const actor of this._fullscreenActors) {
+    // GNOME doesn't report a floating fullscreen window being shown or
+    // hidden, one of several entering or leaving fullscreen, or one
+    // leaving and coming straight back, so watch the windows for it
+    _watchFullscreen() {
+        const actors = new Set(watchableActors());
+        for (const actor of this._watchedActors) {
             if (!actors.has(actor)) {
                 actor.disconnectObject(this);
-                this._fullscreenActors.delete(actor);
+                actor.meta_window?.disconnectObject(this);
+                this._watchedActors.delete(actor);
             }
         }
         for (const actor of actors) {
-            if (this._fullscreenActors.has(actor))
+            if (this._watchedActors.has(actor))
                 continue;
             actor.connectObject(
-                'notify::visible', () => this._updateFullscreen(),
-                'destroy', () => this._fullscreenActors.delete(actor),
+                'notify::visible', () => {
+                    if (actor.meta_window?.is_fullscreen())
+                        this._updateFullscreen();
+                },
+                'destroy', () => this._watchedActors.delete(actor),
                 this);
-            this._fullscreenActors.add(actor);
+            actor.meta_window.connectObject(
+                'notify::fullscreen', () => this._updateFullscreen(), this);
+            this._watchedActors.add(actor);
         }
     }
 
@@ -2031,8 +2038,11 @@ class Bar extends St.Widget {
     }
 
     _onDestroy() {
-        this._fullscreenActors.forEach(a => a.disconnectObject(this));
-        this._fullscreenActors.clear();
+        this._watchedActors.forEach(a => {
+            a.disconnectObject(this);
+            a.meta_window?.disconnectObject(this);
+        });
+        this._watchedActors.clear();
         this._hidePreview();
         this._expose?.destroy();
         this._expose = null;
@@ -2081,7 +2091,9 @@ export default class WorkspaceLanesExtension extends Extension {
         // PaperWM starting, stopping or moving a strip can change which
         // display a window's button belongs on
         this._paperwm.connectObject('changed',
-            () => this._model.queueChanged(), this);
+            () => this._model.queueChanged(),
+            'strip-select',
+            () => this._bars?.forEach(bar => bar._updateFullscreen()), this);
         this._switcher = new SwitcherWatcher(this._paperwm);
         this._settingsWindowFocus = new SettingsWindowFocus();
         this._swipe = new WorkspaceSwipe(this._settings);
