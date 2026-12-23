@@ -26,6 +26,9 @@ import {DashItemContainer} from 'resource:///org/gnome/shell/ui/dash.js';
 import {clutterSettings} from './divider.js';
 
 const ICON_TEXTURE_SIZE = 24;
+// the fullscreen symbol, after the title or over the icon's corner
+const FULLSCREEN_ICON_SIZE = 14;
+const FULLSCREEN_BADGE_ICON_SIZE = 10;
 
 const DRAG_OPACITY = 0.3;
 const DRAG_FADE_DURATION = 200;
@@ -186,10 +189,18 @@ class TitleWidget extends St.Widget {
         this.add_child(hbox);
         this._hbox = hbox;
 
+        // holds the icon, and the fullscreen symbol when there's no title
+        this._iconArea = new St.Widget({
+            layout_manager: new Clutter.BinLayout(),
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        hbox.add_child(this._iconArea);
+
         this._icon = new St.Bin({
             style_class: 'window-button-icon',
         });
-        hbox.add_child(this._icon);
+        this._iconArea.add_child(this._icon);
+
 
         this._count = new St.Label({
             style_class: 'lanes-window-count',
@@ -198,11 +209,20 @@ class TitleWidget extends St.Widget {
         });
         hbox.add_child(this._count);
 
+        // fills the button, to keep the fullscreen symbol at its far end
         this._label = new St.Label({
+            x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
         hbox.add_child(this._label);
         this.label_actor = this._label;
+
+        this._fullscreenBadge = new St.Icon({
+            style_class: 'lanes-fullscreen-badge',
+            icon_name: 'view-fullscreen-symbolic',
+            visible: false,
+        });
+        this._placeFullscreenBadge(false);
 
         this._attentionIndicator = new St.Widget({
             style_class: 'window-button-attention-indicator',
@@ -220,6 +240,34 @@ class TitleWidget extends St.Widget {
         // centre the icon when its button is wider than the icon
         this._hbox.x_align = iconOnly
             ? Clutter.ActorAlign.CENTER : Clutter.ActorAlign.FILL;
+        this._placeFullscreenBadge(iconOnly);
+    }
+
+    // At the far end of the button, or over the icon's corner when the
+    // button is only an icon
+    _placeFullscreenBadge(overIcon) {
+        const badge = this._fullscreenBadge;
+        const parent = overIcon ? this._iconArea : this._hbox;
+        if (badge.get_parent() === parent)
+            return;
+
+        badge.get_parent()?.remove_child(badge);
+        badge.set({
+            icon_size: overIcon ? FULLSCREEN_BADGE_ICON_SIZE : FULLSCREEN_ICON_SIZE,
+            x_expand: overIcon,
+            y_expand: overIcon,
+            x_align: overIcon ? Clutter.ActorAlign.END : Clutter.ActorAlign.CENTER,
+            y_align: overIcon ? Clutter.ActorAlign.END : Clutter.ActorAlign.CENTER,
+        });
+        if (overIcon)
+            badge.add_style_class_name('over-icon');
+        else
+            badge.remove_style_class_name('over-icon');
+        parent.add_child(badge);
+    }
+
+    setFullscreen(fullscreen) {
+        this._fullscreenBadge.visible = fullscreen;
     }
 
     setNeedsAttention(enable) {
@@ -247,18 +295,24 @@ class WindowTitle extends TitleWidget {
             () => this._updateIcon(), GObject.ConnectFlags.AFTER,
             'notify::title', () => this._updateTitle(),
             'notify::minimized', () => this._minimizedChanged(),
+            'notify::fullscreen', () => this._updateFullscreen(),
             'notify::demands-attention', () => this._updateNeedsAttention(),
             'notify::urgent', () => this._updateNeedsAttention(),
             this);
 
         this._updateIcon();
         this._minimizedChanged();
+        this._updateFullscreen();
         this._updateNeedsAttention();
     }
 
     _minimizedChanged() {
-        this._icon.opacity = this._metaWindow.minimized ? 128 : 255;
+        this._iconArea.opacity = this._metaWindow.minimized ? 128 : 255;
         this._updateTitle();
+    }
+
+    _updateFullscreen() {
+        this.setFullscreen(this._metaWindow.is_fullscreen());
     }
 
     _updateNeedsAttention() {
@@ -319,6 +373,7 @@ class AppTitle extends TitleWidget {
             if (this._windows.has(w))
                 continue;
             w.connectObject(
+                'notify::fullscreen', () => this._updateFullscreen(),
                 'notify::urgent', () => this._updateNeedsAttention(),
                 'notify::demands-attention', () => this._updateNeedsAttention(),
                 this);
@@ -327,7 +382,12 @@ class AppTitle extends TitleWidget {
 
         this._count.text = `${windows.length}`;
         this._count.visible = windows.length > 1;
+        this._updateFullscreen();
         this._updateNeedsAttention();
+    }
+
+    _updateFullscreen() {
+        this.setFullscreen([...this._windows].some(w => w.is_fullscreen()));
     }
 
     _updateNeedsAttention() {

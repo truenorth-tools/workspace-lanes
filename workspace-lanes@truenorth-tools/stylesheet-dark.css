@@ -125,6 +125,20 @@
   padding: 3px 4px 1px;
 }
 
+/* marks a fullscreen window, after its title */
+.lanes-fullscreen-badge {
+  margin: 0 4px;
+}
+
+/* or over the corner of its icon, on icon-only buttons */
+.lanes-fullscreen-badge.over-icon {
+  margin: 0;
+  color: #fff;
+  background-color: rgba(0, 0, 0, 0.8);
+  border-radius: 4px;
+  padding: 1px;
+}
+
 .lanes-window-count {
   font-size: 8pt;
   font-weight: bold;

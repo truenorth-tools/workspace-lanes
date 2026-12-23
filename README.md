@@ -48,6 +48,9 @@ it](screenshots/workspace-lanes-demo.gif)
   seek controls. Click it to hide the video, and again to bring it back.
   A video that follows you between workspaces is left out of their previews.
   With PaperWM, it also stays in front when another app goes fullscreen.
+- **See which windows are fullscreen.** A small symbol at the end of
+  the button (on the icon, when there's no title) marks them, so you can
+  spot one on another workspace or display.
 - **See where Alt+Tab is taking you.** While you switch between an app's
   windows with Alt+` (or between windows with Alt+Tab), the selected
   window's button is highlighted on the taskbar. GNOME's own switcher and
