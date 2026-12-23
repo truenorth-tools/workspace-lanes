@@ -47,6 +47,7 @@ it](screenshots/workspace-lanes-demo.gif)
   app's icon. Hover it for a live view of the video with play, skip and
   seek controls. Click it to hide the video, and again to bring it back.
   A video that follows you between workspaces is left out of their previews.
+  With PaperWM, it also stays in front when another app goes fullscreen.
 - **See where Alt+Tab is taking you.** While you switch between an app's
   windows with Alt+` (or between windows with Alt+Tab), the selected
   window's button is highlighted on the taskbar. GNOME's own switcher and
@@ -245,6 +246,7 @@ Close the window or press Ctrl+C to stop it.
 - `expose.js`: the exposé (the workspace's windows spread out) opened by clicking the current workspace again
 - `pip.js`: the small buttons for picture-in-picture windows (what's playing comes from MPRIS)
 - `pipPreview.js`: the live view and controls shown on hovering one
+- `pipOnTop.js`: keeps those windows in front of fullscreen ones under PaperWM
 - `sites/`: website logos for those buttons, from [Simple Icons](https://simpleicons.org) (CC0); the logos are their owners' trademarks
 - `windowOrder.js`: the order of a workspace's windows (on screen, or as dragged on the taskbar)
 - `paperwm.js`: optional PaperWM support (reads PaperWM's layout when it's running)

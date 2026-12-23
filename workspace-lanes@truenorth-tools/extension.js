@@ -34,6 +34,7 @@ import {WorkspaceColors} from './colors.js';
 import {LightShell} from './lightShell.js';
 import {SwitcherDivider} from './divider.js';
 import {PipButton, isPip} from './pip.js';
+import {PipOnTop} from './pipOnTop.js';
 import {SettingsWindowFocus} from './settingsWindow.js';
 import {
     PaperWMWatcher, fullscreenCovers, inStrip, primaryWorkspace, reorderInStrip, secondaryWorkspaces, watchableActors, windowMonitor,
@@ -2112,6 +2113,7 @@ export default class WorkspaceLanesExtension extends Extension {
         this._switcher = new SwitcherWatcher(this._paperwm);
         this._settingsWindowFocus = new SettingsWindowFocus();
         this._swipe = new WorkspaceSwipe(this._settings);
+        this._pipOnTop = new PipOnTop();
 
         this._settings.connectObject('changed::show-on-all-monitors',
             () => this._buildBars(), this);
@@ -2170,6 +2172,9 @@ export default class WorkspaceLanesExtension extends Extension {
 
         this._swipe.destroy();
         this._swipe = null;
+
+        this._pipOnTop.destroy();
+        this._pipOnTop = null;
 
         this._backgrounds.destroy();
         this._backgrounds = null;
