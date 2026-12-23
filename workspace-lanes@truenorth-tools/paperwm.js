@@ -238,6 +238,7 @@ export class PaperWMWatcher extends Signals.EventEmitter {
         this._stripEdge = null;
         this._stripAlign = null;
         this.tiling = null;
+        this._topbar = null;
         this._injections = new InjectionManager();
         this._loading = 0;
         active = this;
@@ -247,6 +248,9 @@ export class PaperWMWatcher extends Signals.EventEmitter {
                 if (extension.uuid === PAPERWM_UUID)
                     this._load();
             }, this);
+        // GNOME's own handler is connected first, so this runs after it
+        global.display.connectObject('in-fullscreen-changed',
+            () => this._fixTopBar(), this);
         this._load();
     }
 
@@ -259,7 +263,7 @@ export class PaperWMWatcher extends Signals.EventEmitter {
             try {
                 modules = await Promise.all(
                     ['tiling.js', 'navigator.js', 'liveAltTab.js',
-                        'keybindings.js', 'settings.js'].map(load));
+                        'keybindings.js', 'settings.js', 'topbar.js'].map(load));
             } catch (e) {
                 console.debug(`Workspace Lanes: can't read PaperWM's state: ${e}`);
             }
@@ -274,9 +278,11 @@ export class PaperWMWatcher extends Signals.EventEmitter {
         this._stripAlign = null;
         this._injections.clear();
         this.tiling = null;
+        this._topbar = null;
         if (modules) {
-            const [tiling, navigator, liveAltTab, keybindings, settings] = modules;
+            const [tiling, navigator, liveAltTab, keybindings, settings, topbar] = modules;
             this.tiling = tiling;
+            this._topbar = topbar;
             this._inject(tiling, navigator, liveAltTab);
             this._stripEdge = new StripEdge(this._settings,
                 {tiling, navigator, keybindings}, this._injections);
@@ -284,6 +290,19 @@ export class PaperWMWatcher extends Signals.EventEmitter {
                 {tiling, settings}, this._injections);
         }
         this.emit('changed');
+    }
+
+    // GNOME hides the top bar while the workspace has any fullscreen window,
+    // even one elsewhere in the strip. PaperWM shows it again when another
+    // window gets focus, but on coming from another workspace GNOME notices
+    // the fullscreen window after that, and hides the bar for good. So have
+    // PaperWM apply its rule once more.
+    _fixTopBar() {
+        try {
+            this._topbar?.fixTopBar?.();
+        } catch (e) {
+            console.debug(`Workspace Lanes: can't update the top bar: ${e}`);
+        }
     }
 
     _inject(tiling, navigator, liveAltTab) {
@@ -351,6 +370,7 @@ export class PaperWMWatcher extends Signals.EventEmitter {
     }
 
     destroy() {
+        global.display.disconnectObject(this);
         Main.extensionManager.disconnectObject(this);
         this._stripEdge?.destroy();
         this._stripEdge = null;
